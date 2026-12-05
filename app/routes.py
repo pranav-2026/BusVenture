@@ -324,17 +324,12 @@ def hold_seats(trip_id):
         # Check existing holds BEFORE cleanup. An active hold must never be
         # removed as a side effect of another passenger's request.
         db.session.expire_all()
-        candidate_holds = SeatHold.query.filter(
+        conflicting_hold = SeatHold.query.filter(
             SeatHold.trip_id == trip.id,
             SeatHold.seat_no.in_(seats),
-        ).all()
-        conflicting_hold = next(
-            (
-                hold for hold in candidate_holds
-                if hold.user_id != passenger_id and hold.expires_at > now
-            ),
-            None,
-        )
+            SeatHold.user_id != passenger_id,
+            SeatHold.expires_at > now,
+        ).first()
         if conflicting_hold:
             raise ValueError('One or more selected seats are temporarily held by another passenger. Choose different seats or try again after the hold expires.')
 
@@ -414,7 +409,32 @@ def book(trip_id):
             flash('Choose 1 to 6 valid seats for each journey.', 'warning'); return redirect(url_for('passenger.book',trip_id=trip.id,return_trip=return_id))
         coupon_code=request.form.get('coupon','').strip().upper(); discount=0; coupon=None
         seat_count=len(seats)+(len(return_seats) if return_trip else 0)
-        subtotal=(trip.fare*len(seats))+(return_trip.fare*len(return_seats) if return_trip else 0)
+        boarding_stop_id=request.form.get('boarding_stop')
+        drop_stop_id=request.form.get('drop_stop')
+        return_boarding_stop_id=request.form.get('return_boarding_stop')
+        return_drop_stop_id=request.form.get('return_drop_stop')
+        try:
+            outbound_boarding, outbound_drop = selected_trip_stops(trip, boarding_stop_id, drop_stop_id)
+            if return_trip:
+                inbound_boarding, inbound_drop = selected_trip_stops(
+                    return_trip, return_boarding_stop_id, return_drop_stop_id
+                )
+            else:
+                inbound_boarding = inbound_drop = None
+        except ValueError as exc:
+            flash(str(exc), 'warning')
+            return redirect(url_for('passenger.book', trip_id=trip.id, return_trip=return_id))
+        outbound_stop_charge = (
+            (outbound_boarding.extra_charge if outbound_boarding else 0)
+            + (outbound_drop.extra_charge if outbound_drop else 0)
+        )
+        inbound_stop_charge = (
+            (inbound_boarding.extra_charge if inbound_boarding else 0)
+            + (inbound_drop.extra_charge if inbound_drop else 0)
+        )
+        subtotal=(trip.fare+outbound_stop_charge)*len(seats)
+        if return_trip:
+            subtotal += (return_trip.fare+inbound_stop_charge)*len(return_seats)
         if coupon_code:
             coupon=Coupon.query.filter_by(code=coupon_code,active=True).first()
             used=CouponUse.query.filter_by(coupon_id=coupon.id,user_id=current_user.id).count() if coupon else 0
@@ -450,6 +470,13 @@ def book(trip_id):
                 discount=round(discount+points_discount,2),loyalty_discount=points_discount,
                 payment_expires_at=datetime.utcnow()+timedelta(minutes=10),coupon_code=coupon_code)
             db.session.add(booking); db.session.flush()
+            save_booking_stop_snapshot(
+                booking, trip, boarding_stop_id, drop_stop_id, 'outbound'
+            )
+            if return_trip:
+                save_booking_stop_snapshot(
+                    booking, return_trip, return_boarding_stop_id, return_drop_stop_id, 'return'
+                )
             db.session.add(AuditLog(actor_id=current_user.id,action='booking_created',detail=f'booking={booking.reference}; trip={trip.id}',category='booking',ip_address=(request.remote_addr or '')[:64],target_type='booking',target_id=str(booking.id),after_value=booking.status))
             for seat, profile in zip(seats, selected_profiles):
                 db.session.add(BookingTraveller(booking_id=booking.id,profile_id=profile.id,name=profile.name,age=profile.age,gender=profile.gender,seat_no=seat,seat_preference=profile.seat_preference))
