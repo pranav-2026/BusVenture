@@ -82,7 +82,13 @@ def expire_pending_bookings():
 
 
 def release_expired_holds():
-    SeatHold.query.filter(SeatHold.expires_at <= datetime.utcnow()).delete(synchronize_session=False)
+    # Compare Python datetimes rather than relying on SQLite's SQL datetime
+    # coercion. This avoids deleting a freshly-created active hold when the
+    # database driver serializes its timestamp with a different precision.
+    now = datetime.utcnow()
+    for hold in SeatHold.query.all():
+        if hold.expires_at and hold.expires_at <= now:
+            db.session.delete(hold)
     expire_pending_bookings()
     db.session.flush()
 
