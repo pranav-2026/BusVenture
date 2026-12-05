@@ -159,6 +159,9 @@ def test_second_passenger_cannot_hold_same_seat(app):
         first_hold=SeatHold.query.filter_by(trip_id=trip_id,seat_no='2B').one()
         first_owner_id=first_hold.user_id
         first_expiry=first_hold.expires_at
+        assert first_owner_id == first_user_id
+        assert first_owner_id != second_user_id
+        assert first_expiry > datetime.utcnow(), 'A newly created eight-minute hold must still be active.'
     response=c2.post(f'/passenger/hold/{trip_id}',data={'seats':'2B'})
     assert response.status_code==409
     assert response.json['ok'] is False
