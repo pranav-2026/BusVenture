@@ -324,12 +324,14 @@ def hold_seats(trip_id):
         # Check existing holds BEFORE cleanup. An active hold must never be
         # removed as a side effect of another passenger's request.
         db.session.expire_all()
-        conflicting_hold = SeatHold.query.filter(
+        active_holds = SeatHold.query.filter(
             SeatHold.trip_id == trip.id,
             SeatHold.seat_no.in_(seats),
-            SeatHold.user_id != passenger_id,
             SeatHold.expires_at > now,
-        ).first()
+        ).all()
+        conflicting_hold = next(
+            (hold for hold in active_holds if hold.user_id != passenger_id), None
+        )
         if conflicting_hold:
             raise ValueError('One or more selected seats are temporarily held by another passenger. Choose different seats or try again after the hold expires.')
 
