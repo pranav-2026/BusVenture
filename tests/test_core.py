@@ -155,16 +155,18 @@ def test_second_passenger_cannot_hold_same_seat(app):
         first_user_id=User.query.filter_by(email='one@example.test').one().id
         second_user_id=User.query.filter_by(email='two@example.test').one().id
         assert first_user_id != second_user_id, 'The two test clients must represent different passengers.'
-    # Confirm the browser sessions themselves are distinct, not merely the DB accounts.
-    with c1.session_transaction() as first_session, c2.session_transaction() as second_session:
+    # Inspect each browser cookie in its own request context. Do not nest
+    # session_transaction contexts for separate clients in one with statement.
+    with c1.session_transaction() as first_session:
         assert first_session.get('_user_id') == str(first_user_id)
+    with c2.session_transaction() as second_session:
         assert second_session.get('_user_id') == str(second_user_id)
-        assert first_session.get('_user_id') != second_session.get('_user_id')
-    # Verify Flask-Login resolves each signed browser cookie to the correct
-    # database account on an actual request, not just in the cookie payload.
+    # Confirm each signed cookie resolves to the expected account on a request.
     first_profile = c1.get('/passenger/profile')
-    second_profile = c2.get('/passenger/profile')
+    assert first_profile.status_code == 200
     assert b'one@example.test' in first_profile.data
+    second_profile = c2.get('/passenger/profile')
+    assert second_profile.status_code == 200
     assert b'two@example.test' in second_profile.data
     first=c1.post(f'/passenger/hold/{trip_id}',data={'seats':'2B'})
     assert first.status_code==200
