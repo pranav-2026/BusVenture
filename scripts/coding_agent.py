@@ -23,7 +23,7 @@ MAX_TURNS = 24
 MAX_TEST_RUNS = 3
 MAX_CHANGED_FILES = 12
 MAX_DIFF_LINES = 800
-MODEL_ORDER = ["particle-ai/particle-1:free", "openrouter/free"]
+MODEL_ORDER = ["openrouter/free"]
 ALLOWED_WRITE_ROOTS = ("app/", "tests/", "docs/")
 READ_BLOCKED_PARTS = (".env", "instance/", ".git/")
 SECRET_PATTERNS = [
@@ -78,7 +78,13 @@ def run(args: list[str], *, timeout: int = 60, env: dict[str, str] | None = None
 def safe_path(raw: str) -> Path:
     if not raw or raw.startswith("/") or "\\" in raw or ".." in Path(raw).parts:
         raise ValueError("Invalid repository-relative path.")
-    path = (ROOT / raw).resolve()
+    candidate = ROOT / raw
+    cursor = ROOT
+    for part in Path(raw).parts:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            raise ValueError("Symlink paths are not accessible to the agent.")
+    path = candidate.resolve()
     if ROOT not in path.parents:
         raise ValueError("Path escapes the repository.")
     return path
