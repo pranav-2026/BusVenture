@@ -102,7 +102,7 @@ def tool_list_files() -> dict:
     result = run(["git", "ls-files"], timeout=30)
     if result.returncode:
         return {"error": result.stdout[-3000:]}
-    files = [p for p in result.stdout.splitlines() if is_readable(p) and p.startswith(ALLOWED_WRITE_ROOTS)]
+    files = [p for p in result.stdout.splitlines() if is_readable(p)]
     return {"files": files[:500], "truncated": len(files) > 500}
 
 
@@ -139,9 +139,11 @@ def tool_write_file(path: str, content: str) -> dict:
         current = current.parent
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content, encoding="utf-8")
-    intent = run(["git", "add", "-N", "--", path], timeout=20)
-    if intent.returncode:
-        return {"error": "Could not register the file for diff inspection: " + intent.stdout[-2000:]}
+    tracked = run(["git", "ls-files", "--error-unmatch", "--", path], timeout=15)
+    if tracked.returncode:
+        intent = run(["git", "add", "-N", "--", path], timeout=20)
+        if intent.returncode:
+            return {"error": "Could not register the new file for diff inspection: " + intent.stdout[-2000:]}
     state["writes"] += 1
     state["tests_passed"] = False
     return {"ok": True, "path": path, "characters_written": len(content)}
