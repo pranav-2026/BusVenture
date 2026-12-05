@@ -139,10 +139,43 @@ def test_ticket_and_reports_routes_are_protected(client):
 
 
 def test_second_passenger_cannot_hold_same_seat(app):
+    # The app fixture keeps one application context alive for the whole test.
+    # Flask-Login caches current_user on flask.g (application-context scoped),
+    # so clear that cache before every request to emulate production's fresh
+    # application context per request when using multiple test clients.
+    from flask import g
+    @app.before_request
+    def clear_cached_login_user():
+        g.pop('_login_user', None)
     with app.app_context():
         trip=make_trip(); trip_id=trip.id
     c1=app.test_client(); c2=app.test_client()
     login_passenger(c1,'one@example.test'); login_passenger(c2,'two@example.test')
+    # Re-authenticate each independent browser after both accounts exist. This
+    # avoids relying on the registration flow's implicit login in a multi-client
+    # test and verifies that each hold request uses its own authenticated session.
+    for browser, email in ((c1, 'one@example.test'), (c2, 'two@example.test')):
+        login_response = browser.post('/auth/login', data={
+            'email': email, 'password': 'StrongPass123!'
+        })
+        assert login_response.status_code == 302
+    with app.app_context():
+        first_user_id=User.query.filter_by(email='one@example.test').one().id
+        second_user_id=User.query.filter_by(email='two@example.test').one().id
+        assert first_user_id != second_user_id, 'The two test clients must represent different passengers.'
+    # Inspect each browser cookie in its own request context. Do not nest
+    # session_transaction contexts for separate clients in one with statement.
+    with c1.session_transaction() as first_session:
+        assert first_session.get('_user_id') == str(first_user_id)
+    with c2.session_transaction() as second_session:
+        assert second_session.get('_user_id') == str(second_user_id)
+    # Confirm each signed cookie resolves to the expected account on a request.
+    first_profile = c1.get('/passenger/profile')
+    assert first_profile.status_code == 200
+    assert b'one@example.test' in first_profile.data
+    second_profile = c2.get('/passenger/profile')
+    assert second_profile.status_code == 200
+    assert b'two@example.test' in second_profile.data
     first=c1.post(f'/passenger/hold/{trip_id}',data={'seats':'2B'})
     assert first.status_code==200
     with app.app_context():
@@ -150,6 +183,9 @@ def test_second_passenger_cannot_hold_same_seat(app):
         first_hold=SeatHold.query.filter_by(trip_id=trip_id,seat_no='2B').one()
         first_owner_id=first_hold.user_id
         first_expiry=first_hold.expires_at
+        assert first_owner_id == first_user_id
+        assert first_owner_id != second_user_id
+        assert first_expiry > datetime.utcnow(), 'A newly created eight-minute hold must still be active.'
     response=c2.post(f'/passenger/hold/{trip_id}',data={'seats':'2B'})
     assert response.status_code==409
     assert response.json['ok'] is False
