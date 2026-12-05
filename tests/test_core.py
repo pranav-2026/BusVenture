@@ -143,6 +143,10 @@ def test_second_passenger_cannot_hold_same_seat(app):
         trip=make_trip(); trip_id=trip.id
     c1=app.test_client(); c2=app.test_client()
     login_passenger(c1,'one@example.test'); login_passenger(c2,'two@example.test')
+    with app.app_context():
+        first_user_id=User.query.filter_by(email='one@example.test').one().id
+        second_user_id=User.query.filter_by(email='two@example.test').one().id
+        assert first_user_id != second_user_id, 'The two test clients must represent different passengers.'
     first=c1.post(f'/passenger/hold/{trip_id}',data={'seats':'2B'})
     assert first.status_code==200
     with app.app_context():
