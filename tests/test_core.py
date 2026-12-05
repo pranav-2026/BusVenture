@@ -143,6 +143,14 @@ def test_second_passenger_cannot_hold_same_seat(app):
         trip=make_trip(); trip_id=trip.id
     c1=app.test_client(); c2=app.test_client()
     login_passenger(c1,'one@example.test'); login_passenger(c2,'two@example.test')
+    # Re-authenticate each independent browser after both accounts exist. This
+    # avoids relying on the registration flow's implicit login in a multi-client
+    # test and verifies that each hold request uses its own authenticated session.
+    for browser, email in ((c1, 'one@example.test'), (c2, 'two@example.test')):
+        login_response = browser.post('/auth/login', data={
+            'email': email, 'password': 'StrongPass123!'
+        })
+        assert login_response.status_code == 302
     with app.app_context():
         first_user_id=User.query.filter_by(email='one@example.test').one().id
         second_user_id=User.query.filter_by(email='two@example.test').one().id
