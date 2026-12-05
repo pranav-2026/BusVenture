@@ -1,0 +1,20 @@
+{% extends 'base.html' %}{% block title %}Admin Pro · BusVenture{% endblock %}{% block content %}
+<div class="admin-layout">{% include 'admin_pro/_sidebar.html' %}<section class="admin-main">
+<div class="admin-heading"><div><span class="eyebrow">BUSVENTURE · ADMIN PRO</span><h1>Platform overview</h1><p>Decision-ready platform metrics · {{ month_label }}</p></div><a class="btn light" href="{{ url_for('admin_pro.analytics',section='overview') }}">Open analytics ↗</a></div>
+<div class="admin-kpis">
+<div class="admin-kpi"><span>Total passengers</span><strong>{{ stats.passengers }}</strong><small>Registered passenger accounts</small></div>
+<div class="admin-kpi"><span>Total operators</span><strong>{{ stats.operators }}</strong><small>{{ stats.active_operators }} approved and active</small></div>
+<div class="admin-kpi"><span>Total buses</span><strong>{{ stats.buses }}</strong><small>Across the platform</small></div>
+<div class="admin-kpi"><span>Total trips</span><strong>{{ stats.trips }}</strong><small>All trip records</small></div>
+<div class="admin-kpi"><span>Total bookings</span><strong>{{ stats.bookings }}</strong><small>All booking records</small></div>
+<div class="admin-kpi"><span>Platform booking revenue</span><strong>₹{{ '%.2f'|format(stats.revenue_total) }}</strong><small>Successful simulated payments</small></div>
+<div class="admin-kpi"><span>Pending payouts</span><strong>{{ stats.pending_payouts }}</strong><small>Awaiting admin status update</small></div>
+<div class="admin-kpi highlight"><span>Commission earned · current month</span><strong>₹{{ '%.2f'|format(stats.commission_month) }}</strong><small>{{ month_label }} · recorded commission snapshots</small></div>
+</div>
+<div class="admin-content-grid"><section class="admin-card"><div class="admin-card-head"><div><h2>Operator applications</h2><p>Accounts waiting for review</p></div><a href="{{ url_for('admin_pro.operators') }}">View all</a></div>
+{% for u in pending_operators %}<div class="admin-row"><div><strong>{{ u.name }}</strong><small>{{ u.email }} · {{ u.created_at.strftime('%d %b %Y') }}</small></div><span class="status">Pending</span></div>{% else %}<p class="muted">No pending operator applications.</p>{% endfor %}</section>
+<section class="admin-card"><div class="admin-card-head"><div><h2>Open fraud alerts</h2><p>Rule-based signals for review</p></div><a href="{{ url_for('admin_pro.fraud') }}">Investigate</a></div>
+{% for a in recent_alerts %}<div class="admin-row"><div><strong>{{ a.title }}</strong><small>{{ a.created_at.strftime('%d %b · %I:%M %p') }}</small></div><span class="risk risk-{{ a.severity }}">{{ a.severity|title }}</span></div>{% else %}<p class="muted">No open alerts. Screening runs when the fraud alerts page is opened.</p>{% endfor %}</section></div>
+<section class="admin-card"><div class="admin-card-head"><div><h2>Recent activity</h2><p>Latest recorded platform events</p></div><div class="button-row"><a href="{{ url_for('admin_pro.logs',category='security') }}">Security</a><a href="{{ url_for('admin_pro.logs',category='booking') }}">Bookings</a><a href="{{ url_for('admin_pro.logs',category='operator') }}">Operators</a></div></div>
+{% for x in recent_logs %}<div class="admin-row"><div><strong>{{ x.action|replace('_',' ')|title }}</strong><small>{{ x.detail }} · {{ x.created_at.strftime('%d %b %Y %I:%M %p') }}</small></div><span class="status">{{ x.category }}</span></div>{% else %}<p class="muted">No activity logs have been recorded yet.</p>{% endfor %}</section>
+</section></div>{% endblock %}

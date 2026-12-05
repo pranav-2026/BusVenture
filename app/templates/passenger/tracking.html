@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block title %}Track your bus · BusVenture{% endblock %}
+{% block content %}
+<div class="page-heading"><div><span class="eyebrow">JOURNEY TRACKING</span><h1>{{ booking.trip.route.source }} → {{ booking.trip.route.destination }}</h1><p>Booking {{ booking.reference }} · {{ booking.trip.bus.name }}</p></div></div>
+<div class="notice"><strong>Simulation mode:</strong> This marker is generated for demonstration. It is not the real bus location. Real GPS tracking will work only after a GPS device and secure device connection are added.</div>
+<div id="tracking-map" class="journey-map" role="region" aria-label="Simulated bus location map"></div>
+<section class="detail-card"><div class="detail-grid"><p><span>Tracking status</span><strong id="track-status">Loading…</strong></p><p><span>Speed</span><strong id="track-speed">—</strong></p><p><span>Journey progress</span><strong id="track-progress">—</strong></p><p><span>Data source</span><strong id="track-source">—</strong></p></div><p class="muted small" id="track-updated">Waiting for location…</p></section>
+{% endblock %}
+{% block scripts %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(async()=>{const url={{ url_for('passenger.tracking_position',booking_id=booking.id)|tojson }};const status=document.getElementById('track-status');let map=null,marker=null,line=null;
+async function refresh(){try{const response=await fetch(url,{headers:{'Accept':'application/json'}});const d=await response.json();if(!response.ok||!d.ok)throw new Error(d.message||'Location unavailable');const point=[d.latitude,d.longitude];if(window.L){if(!map){map=L.map('tracking-map').setView(point,8);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap contributors'}).addTo(map);marker=L.marker(point).addTo(map).bindPopup('Bus location ({{ 'simulation' if True else 'GPS' }})');}else marker.setLatLng(point);map.panTo(point);}status.textContent=d.status;document.getElementById('track-speed').textContent=d.speed_kmh+' km/h';document.getElementById('track-progress').textContent=d.progress===null?'Device update':d.progress+'%';document.getElementById('track-source').textContent=d.source==='simulated'?'Simulated GPS':'Operator / device feed';document.getElementById('track-updated').textContent='Last update: '+d.updated_at;}catch(e){status.textContent=e.message;document.getElementById('track-source').textContent='Unavailable';}}
+await refresh();setInterval(refresh,15000);})();
+</script>{% endblock %}

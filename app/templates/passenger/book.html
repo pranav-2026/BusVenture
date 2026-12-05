@@ -1,0 +1,54 @@
+{% extends 'base.html' %}{% block title %}Choose seats · BusVenture{% endblock %}
+{% macro seat_grid(bus, booked, held, genders, field_name) -%}
+<div class="seat-columns">
+{% set cols = ['A','B','C'] if bus.seat_layout == '2+1' else ['A','B','C','D'] %}
+{% set per_row = cols|length %}
+{% for row in range(1, (bus.seats + per_row - 1)//per_row + 1) %}
+<div class="seat-row {{ 'seat-row-2-1' if bus.seat_layout == '2+1' else '' }}"><span class="row-number">{{ row }}</span>
+{% for col in cols[:2] %}
+{% set seat = row|string + col %}
+{% if (row-1)*per_row + loop.index0 < bus.seats %}
+<label class="seat-label"><input type="checkbox" name="{{ field_name }}" value="{{ seat }}" {% if seat in booked or seat in held %}disabled{% endif %}>
+<span class="seat {{ 'booked' if seat in booked else ('held' if seat in held else 'available') }} {{ 'female-seat' if seat in genders and genders[seat]=='female' else '' }}" title="{{ seat }}{% if seat in genders %} · {{ genders[seat] }}{% endif %}">{{ seat }}{% if seat in genders and genders[seat]=='female' %}<small>F</small>{% elif seat in genders and genders[seat]=='male' %}<small>M</small>{% endif %}</span></label>
+{% endif %}
+{% endfor %}
+<span class="aisle-space">AISLE</span>
+{% for col in cols[2:] %}
+{% set seat = row|string + col %}
+{% if (row-1)*per_row + loop.index0 + 2 < bus.seats %}
+<label class="seat-label"><input type="checkbox" name="{{ field_name }}" value="{{ seat }}" {% if seat in booked or seat in held %}disabled{% endif %}>
+<span class="seat {{ 'booked' if seat in booked else ('held' if seat in held else 'available') }} {{ 'female-seat' if seat in genders and genders[seat]=='female' else '' }}" title="{{ seat }}{% if seat in genders %} · {{ genders[seat] }}{% endif %}">{{ seat }}{% if seat in genders and genders[seat]=='female' %}<small>F</small>{% elif seat in genders and genders[seat]=='male' %}<small>M</small>{% endif %}</span></label>
+{% endif %}
+{% endfor %}
+</div>
+{% endfor %}
+</div>
+{%- endmacro %}
+{% block content %}
+<div class="page-heading"><div><span class="eyebrow">YOUR JOURNEY · SEAT SELECTION</span><h1>Choose your seats</h1><p>{{ trip.route.source }} → {{ trip.route.destination }} · {{ trip.departure.strftime('%d %b %Y, %I:%M %p') }}</p></div><a class="btn light" href="{{ url_for('main.search') }}">Change bus</a></div>
+<div class="booking-layout seat-booking-layout"><section class="seat-panel">
+<div class="seat-legend"><span><i class="seat available"></i> Available</span><span><i class="seat selected"></i> Selected</span><span><i class="seat booked"></i> Booked</span><span><i class="seat held"></i> Held</span><span><i class="seat female-seat"></i> Female preference</span></div>
+<form method="post" id="seat-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="return_trip" value="{{ return_trip.id if return_trip else '' }}">
+<div class="bus-map-wrap"><div class="bus-front"><span>FRONT OF BUS</span><div class="steering">◉<small>DRIVER</small></div></div><div class="bus-body">
+{{ seat_grid(trip.bus, booked, held, genders, 'seats') }}
+</div></div>
+{% if return_trip %}<div class="return-seat-block"><h3>Return journey seats</h3><p>{{ return_trip.route.source }} → {{ return_trip.route.destination }} · {{ return_trip.departure.strftime('%d %b %Y, %I:%M %p') }}</p>{{ seat_grid(return_trip.bus, return_booked, return_held, return_genders, 'return_seats') }}</div>{% endif %}
+{% if boarding_stops or drop_stops %}<div class="seat-extras"><h3>Outbound boarding & drop points</h3>
+<label>Boarding point<select name="boarding_stop" required>{% for stop in boarding_stops %}<option value="{{ stop.id }}" data-charge="{{ stop.extra_charge }}">{{ stop.name }}{% if stop.landmark %} · {{ stop.landmark }}{% endif %} · +₹{{ '%.2f'|format(stop.extra_charge) }}</option>{% endfor %}</select></label>
+<label>Dropping point<select name="drop_stop" required>{% for stop in drop_stops %}<option value="{{ stop.id }}" data-charge="{{ stop.extra_charge }}">{{ stop.name }}{% if stop.landmark %} · {{ stop.landmark }}{% endif %} · +₹{{ '%.2f'|format(stop.extra_charge) }}</option>{% endfor %}</select></label></div>{% endif %}
+{% if return_trip and (return_boarding_stops or return_drop_stops) %}<div class="seat-extras"><h3>Return boarding & drop points</h3>
+<label>Return boarding point<select name="return_boarding_stop" required>{% for stop in return_boarding_stops %}<option value="{{ stop.id }}" data-charge="{{ stop.extra_charge }}">{{ stop.name }} · +₹{{ '%.2f'|format(stop.extra_charge) }}</option>{% endfor %}</select></label>
+<label>Return dropping point<select name="return_drop_stop" required>{% for stop in return_drop_stops %}<option value="{{ stop.id }}" data-charge="{{ stop.extra_charge }}">{{ stop.name }} · +₹{{ '%.2f'|format(stop.extra_charge) }}</option>{% endfor %}</select></label></div>{% endif %}
+{% if traveller_profiles %}<div class="seat-extras"><h3>Use saved traveller profiles</h3><p class="muted small">Optional. Choose one profile for each outbound seat. Saved details are copied into this booking.</p>{% for person in traveller_profiles %}<label class="check"><input type="checkbox" name="traveller_profiles" value="{{ person.id }}"> {{ person.name }} · age {{ person.age }} · {{ person.seat_preference|title }} seat</label>{% endfor %}<a class="text-link" href="{{ url_for('passenger.travellers') }}">Manage saved travellers →</a></div>{% endif %}<div class="seat-extras"><label>Gender marker for all selected seats <select name="seat_gender"><option value="unspecified">No preference</option><option value="female">Female</option><option value="male">Male</option></select></label><label>Passenger names (optional)<textarea name="passenger_names" rows="2" placeholder="Passenger names, separated by commas"></textarea></label><label>Coupon code <input name="coupon" placeholder="WELCOME10"></label><label class="check loyalty-check"><input type="checkbox" name="redeem_points" value="1"> Use my loyalty points (100 points = ₹10)</label></div>
+<div class="seat-total"><span>Seats: <strong id="selected-count">0</strong></span><span>Total: <strong id="total">₹0</strong></span><span id="hold-clock" class="hold-clock">Select seats to start your 8-minute hold</span></div><div id="seat-message" class="small muted" role="status"></div><button class="btn primary full" id="continue-booking">Hold seats & continue</button></form></section>
+<aside class="summary-card sticky-summary"><h3>Trip summary</h3><p>{{ trip.bus.name }} · {{ trip.bus.bus_type }} · {{ trip.bus.seat_layout or '2+2' }} layout</p><p>Default route: {{ trip.route.boarding_point }} → {{ trip.route.dropping_point }}</p><p class="muted small">Configured stop charges are added per passenger and confirmed by the server.</p><p>Outbound fare <strong>₹{{ '%.2f'|format(trip.fare) }}</strong></p>{% if return_trip %}<p>Return fare <strong>₹{{ '%.2f'|format(return_trip.fare) }}</strong></p>{% endif %}<div class="trust-note">🔒 Seats are held for 8 minutes after selection. Availability is checked again by the server before booking.</div><a href="{{ url_for('main.route_map', **{'from':trip.route.source,'to':trip.route.destination}) }}" class="text-link">View route map →</a></aside></div>
+{% endblock %}
+{% block scripts %}<script>
+const fare={{ trip.fare|tojson }}, returnFare={{ return_trip.fare|tojson if return_trip else '0' }};
+const form=document.getElementById('seat-form'), boxes=[...form.querySelectorAll('input[name="seats"],input[name="return_seats"]')], msg=document.getElementById('seat-message'), clock=document.getElementById('hold-clock');
+let heldUntil=null, submitting=false;
+function update(){let out=boxes.filter(x=>x.checked&&x.name==='seats').length, back=boxes.filter(x=>x.checked&&x.name==='return_seats').length;const charge=n=>{const field=form.querySelector('[name="'+n+'"]'),a=field?field.selectedOptions[0]:null;return a?Number(a.dataset.charge||0):0;};let estimate=out*(fare+charge('boarding_stop')+charge('drop_stop'))+back*(returnFare+charge('return_boarding_stop')+charge('return_drop_stop'));document.getElementById('selected-count').textContent=out+(back?' + '+back+' return':'');document.getElementById('total').textContent='₹'+estimate.toFixed(2);boxes.forEach(x=>x.nextElementSibling.classList.toggle('selected',x.checked));}
+form.querySelectorAll('select').forEach(x=>x.addEventListener('change',update));boxes.forEach(x=>x.addEventListener('change',()=>{const group=boxes.filter(b=>b.name===x.name&&b.checked);if(group.length>6){x.checked=false;alert('Maximum 6 seats per journey.');}update();}));update();
+form.addEventListener('submit',async e=>{if(submitting)return;e.preventDefault();const outbound=boxes.filter(x=>x.name==='seats'&&x.checked), inbound=boxes.filter(x=>x.name==='return_seats'&&x.checked);if(!outbound.length||(form.querySelector('[name="return_trip"]').value&&!inbound.length)){msg.textContent='Select seats for each journey first.';return;}msg.textContent='Securing your seats…';try{for(const [tripId,selected] of [[{{ trip.id }},outbound],[{% if return_trip %}{{ return_trip.id }}{% else %}null{% endif %},inbound]]){if(!tripId)continue;const fd=new FormData();fd.append('csrf_token',form.querySelector('[name="csrf_token"]').value);selected.forEach(x=>fd.append('seats',x.value));const r=await fetch('/passenger/hold/'+tripId,{method:'POST',body:fd,headers:{'X-Requested-With':'XMLHttpRequest'}});const data=await r.json();if(!r.ok||!data.ok)throw new Error(data.message||'Could not hold seats.');heldUntil=Date.now()+data.expires_in*1000;}msg.textContent='Seats secured. Completing booking…';submitting=true;form.submit();}catch(err){msg.textContent=err.message;msg.className='small error-text';}});
+setInterval(()=>{if(!heldUntil)return;let sec=Math.max(0,Math.ceil((heldUntil-Date.now())/1000));clock.textContent=sec?'Seat hold expires in '+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'):'Seat hold expired — select again';if(!sec){heldUntil=null;msg.textContent='Your seat hold expired. Please select the seats again.';}},1000);
+</script>{% endblock %}

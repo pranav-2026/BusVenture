@@ -1,0 +1,36 @@
+<aside class="admin-sidebar">
+  <div class="admin-profile"><div class="admin-avatar">{{ current_user.name[:1]|upper }}</div><div><strong>{{ current_user.name }}</strong><small>Platform administrator</small></div></div>
+  <div class="admin-nav-label">WORKSPACE</div>
+  <a href="{{ url_for('admin.admin_dashboard') }}" class="{% if request.endpoint=='admin.admin_dashboard' %}active{% endif %}">▦ <span>Dashboard</span></a>
+  <a href="{{ url_for('admin_pro.operators') }}">♧ <span>Operators management</span></a>
+  <a href="{{ url_for('admin_pro.passengers') }}">♙ <span>Passengers</span></a>
+  <div class="admin-nav-label">SECURITY & ACTIVITY</div>
+  <a href="{{ url_for('admin_pro.logs',category='security') }}">◈ <span>Security logs</span></a>
+  <a href="{{ url_for('admin_pro.logs',category='booking') }}">▤ <span>Booking logs</span></a>
+  <a href="{{ url_for('admin_pro.logs',category='operator') }}">♧ <span>Operator logs</span></a>
+  <a href="{{ url_for('admin_pro.fraud') }}">⚑ <span>Fraud alerts</span></a>
+  <div class="admin-nav-label">ANALYTICS</div>
+  <a href="{{ url_for('admin_pro.analytics',section='overview') }}">◫ <span>Analytics overview</span></a>
+  <div class="admin-subnav">
+    {% for key,label in [('revenue','Revenue'),('bookings','Bookings'),('operators','Operators'),('routes','Routes'),('fleet','Fleet'),('expenses','Expenses'),('commissions','Commissions'),('refunds','Refunds'),('reviews','Reviews')] %}
+    <a href="{{ url_for('admin_pro.analytics',section=key) }}">{{ label }}</a>
+    {% endfor %}
+  </div>
+  <div class="admin-nav-label">CONFIGURATION</div>
+  <a href="{{ url_for('admin_pro.settings') }}">⚙ <span>Theme / website settings</span></a>
+  <a href="{{ url_for('stage8.commission_settings') }}">₹ <span>Commission rules</span></a>
+  <a href="{{ url_for('stage8.refunds') }}">↩ <span>Refund management</span></a>
+  <div class="admin-nav-label">EXPORT DATA</div>
+  <a href="{{ url_for('admin_pro.export_logs',category='all') }}">⇩ <span>Export all logs</span></a>
+  <a href="{{ url_for('admin_pro.export_report',report='commissions') }}">⇩ <span>Commission CSV</span></a>
+  <a href="{{ url_for('admin_pro.export_report',report='expenses') }}">⇩ <span>Expenses CSV</span></a>
+  <a href="{{ url_for('admin_pro.export_report',report='payouts') }}">⇩ <span>Payouts CSV</span></a>
+  <a href="{{ url_for('admin_pro.export_report',report='refunds') }}">⇩ <span>Refunds CSV</span></a>
+  <a href="{{ url_for('admin_pro.export_report',report='passengers') }}">⇩ <span>Passengers CSV</span></a>
+  <a href="{{ url_for('admin_pro.export_report',report='operators') }}">⇩ <span>Operators CSV</span></a>
+  <a href="{{ url_for('admin_pro.export_report',report='buses') }}">⇩ <span>Buses CSV</span></a>
+  <a href="{{ url_for('admin_pro.export_report',report='trips') }}">⇩ <span>Trips CSV</span></a>
+  <a href="{{ url_for('admin_pro.export_report',report='bookings') }}">⇩ <span>Bookings CSV</span></a>
+  <a href="{{ url_for('admin_pro.export_report',report='fraud') }}">⇩ <span>Fraud alerts CSV</span></a>
+  <a href="{{ url_for('admin_pro.export_report',report='revenue') }}">⇩ <span>Revenue CSV</span></a>
+</aside>

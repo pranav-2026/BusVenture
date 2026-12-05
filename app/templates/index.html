@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+{% block title %}BusVenture — Travel smarter{% endblock %}
+{% block content %}
+<section class="hero hero-premium">
+  <div class="hero-copy">
+    <span class="eyebrow">THE SMARTER WAY TO TRAVEL</span>
+    <h1>Your next journey<br><em>starts here.</em></h1>
+    <p>Compare trusted bus operators, choose your perfect seat and travel with confidence.</p>
+    <div class="hero-trust"><span>✓ Easy booking</span><span>✓ Clear fares</span><span>✓ Secure seat holds</span></div>
+  </div>
+  <form class="search-panel search-panel-premium" action="{{ url_for('main.search') }}" method="get" id="home-search">
+    <div class="search-panel-heading"><div><span class="eyebrow">PLAN YOUR TRIP</span><h2>Where would you like to go?</h2></div><span class="search-icon">↗</span></div>
+    <div class="route-inputs">
+      <label><span>FROM</span><input name="from" list="popular-cities" placeholder="Leaving from" autocomplete="off" required></label>
+      <button type="button" class="swap-route" id="swap-route" aria-label="Swap origin and destination">⇄</button>
+      <label><span>TO</span><input name="to" list="popular-cities" placeholder="Going to" autocomplete="off" required></label>
+    </div>
+    <datalist id="popular-cities"><option value="Salem"><option value="Chennai"><option value="Coimbatore"><option value="Bengaluru"><option value="Madurai"><option value="Namakkal"><option value="Trichy"><option value="Erode"><option value="Tiruppur"><option value="Tirunelveli"></datalist>
+    <div class="journey-inputs"><label><span>JOURNEY DATE</span><input type="date" name="date" min="{{ now_date if now_date is defined else '' }}"></label><label><span>RETURN DATE <small>OPTIONAL</small></span><input type="date" name="return_date"></label></div>
+    <button class="btn primary full search-submit">Search buses <span>→</span></button>
+    <div class="recent-searches" id="recent-searches" hidden><span>RECENT ROUTES</span><div id="recent-route-list"></div></div>
+  </form>
+</section>
+<section class="home-highlights"><div><span class="highlight-icon">⌕</span><strong>Compare with clarity</strong><span>Timings, fares and bus types together</span></div><div><span class="highlight-icon">▦</span><strong>Choose your seat</strong><span>Pick a seat that suits your journey</span></div><div><span class="highlight-icon">♧</span><strong>Travel with confidence</strong><span>Your trips and tickets in one place</span></div></section>
+<section class="home-section"><div class="section-heading"><div><span class="eyebrow">BUILT AROUND YOUR JOURNEY</span><h2>A better way to get there</h2></div><a href="{{ url_for('main.search') }}">Explore buses →</a></div><div class="feature-grid"><article class="feature feature-modern"><b>01 / DISCOVER</b><h3>Find the right trip</h3><p>Explore available journeys and compare options before you decide.</p></article><article class="feature feature-modern"><b>02 / PERSONALISE</b><h3>Make it your journey</h3><p>Choose seats and review your booking details before checkout.</p></article><article class="feature feature-modern"><b>03 / GO</b><h3>Keep everything close</h3><p>Access your booking details and ticket from your account.</p></article></div></section>
+<section class="notice"><strong>Demo environment:</strong> Payments are simulated. Do not enter real banking or card details. Live GPS and messaging services are not connected.</section>
+{% endblock %}
+{% block scripts %}<script>
+(()=>{const form=document.getElementById('home-search');if(!form)return;const from=form.elements.from,to=form.elements.to;document.getElementById('swap-route').addEventListener('click',()=>{const v=from.value;from.value=to.value;to.value=v;});const key='bv_recent_routes_v1';let saved=[];try{saved=JSON.parse(localStorage.getItem(key)||'[]')}catch(e){};const wrap=document.getElementById('recent-searches'),list=document.getElementById('recent-route-list');if(saved.length){wrap.hidden=false;saved.slice(0,4).forEach(r=>{const b=document.createElement('button');b.type='button';b.className='recent-route';b.textContent=r.from+' → '+r.to;b.addEventListener('click',()=>{from.value=r.from;to.value=r.to;form.requestSubmit();});list.appendChild(b);});}form.addEventListener('submit',()=>{const a=from.value.trim(),b=to.value.trim();if(!a||!b)return;const next=[{from:a,to:b},...saved.filter(x=>x.from!==a||x.to!==b)].slice(0,5);try{localStorage.setItem(key,JSON.stringify(next));}catch(e){}});})();
+</script>{% endblock %}
