@@ -139,6 +139,14 @@ def test_ticket_and_reports_routes_are_protected(client):
 
 
 def test_second_passenger_cannot_hold_same_seat(app):
+    # The app fixture keeps one application context alive for the whole test.
+    # Flask-Login caches current_user on flask.g (application-context scoped),
+    # so clear that cache before every request to emulate production's fresh
+    # application context per request when using multiple test clients.
+    from flask import g
+    @app.before_request
+    def clear_cached_login_user():
+        g.pop('_login_user', None)
     with app.app_context():
         trip=make_trip(); trip_id=trip.id
     c1=app.test_client(); c2=app.test_client()
