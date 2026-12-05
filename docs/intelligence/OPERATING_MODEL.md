@@ -43,11 +43,18 @@ Both are optional at runtime. The workflow never prints keys. Keep model IDs con
 - [ ] Confirm report workflow cannot change `app/`, `tests/`, requirements, database or deployment files.
 - [ ] Enable branch protection / ruleset requiring CI before merging changes to `main`.
 
-## Later phases (not included now)
+## Phase B — Autonomous coding (review required)
 
-- Issue triage from approved research reports.
-- Isolated coding agent branches and draft pull requests, with CI and security checks.
-- Human review or explicit per-repository merge policy.
-- Separate staging deployment after tests and backup/restore checks.
+The OpenRouter coding agent is defined in `scripts/coding_agent.py`, scheduled by `.github/workflows/autonomous-development.yml`, and documented in `docs/intelligence/AUTONOMOUS_CODING_AGENT.md`.
 
-Do not connect Railway, Render, Supabase or other runtime hosting in Phase A. The user asked for R&D first and a zero-cost prototype; hosting the existing demo app creates operational and data-retention risks before its runtime behavior is verified.
+- Selects one bounded Stage 6–12 task per run.
+- Edits only `app/`, `tests/` and `docs/`; no workflow, script, dependency, configuration, migration, secret or deployment edits.
+- Runs compilation and the full pytest suite; stops if it cannot produce a passing, bounded patch.
+- Pushes a separate `ai/weekly-*` branch and opens a pull request.
+- Pauses if any pull request is already open.
+- Uses OpenRouter free-model routing only. There is no paid or Gemini fallback for coding.
+- Has no merge or deployment capability. The owner reviews and merges every PR manually.
+
+This is a bounded code-writing agent, not a guarantee of correctness. Require CI and human review; do not enable auto-merge. The coding workflow needs the `OPENROUTER_API_KEY` Actions secret and the workflow-scoped `GITHUB_TOKEN` permissions. Free model capacity and GitHub Actions usage remain subject to changing provider limits.
+
+Do not connect runtime hosting or production integrations in this phase. The existing demo application remains non-production until its security, migration, backup, concurrency and deployment checks are completed.
