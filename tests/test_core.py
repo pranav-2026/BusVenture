@@ -160,6 +160,12 @@ def test_second_passenger_cannot_hold_same_seat(app):
         assert first_session.get('_user_id') == str(first_user_id)
         assert second_session.get('_user_id') == str(second_user_id)
         assert first_session.get('_user_id') != second_session.get('_user_id')
+    # Verify Flask-Login resolves each signed browser cookie to the correct
+    # database account on an actual request, not just in the cookie payload.
+    first_profile = c1.get('/passenger/profile')
+    second_profile = c2.get('/passenger/profile')
+    assert b'one@example.test' in first_profile.data
+    assert b'two@example.test' in second_profile.data
     first=c1.post(f'/passenger/hold/{trip_id}',data={'seats':'2B'})
     assert first.status_code==200
     with app.app_context():
