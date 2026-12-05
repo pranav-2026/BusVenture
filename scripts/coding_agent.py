@@ -273,8 +273,10 @@ def validate_final_diff() -> list[str]:
 
 
 def run_agent() -> None:
-    key = os.environ.get("OPENROUTER_API_KEY", "")
-    token = os.environ.get("GITHUB_TOKEN", "")
+    # Remove credentials from the process environment immediately after loading them.
+    # Test subprocesses therefore cannot inherit or inspect them through /proc/<parent>/environ.
+    key = os.environ.pop("OPENROUTER_API_KEY", "")
+    token = os.environ.pop("GITHUB_TOKEN", "")
     if not key or not token:
         raise RuntimeError("Missing OPENROUTER_API_KEY or GITHUB_TOKEN. No changes were made.")
     if not ensure_no_open_prs(token):
