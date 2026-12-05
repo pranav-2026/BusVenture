@@ -324,13 +324,16 @@ def hold_seats(trip_id):
         # Check existing holds BEFORE cleanup. An active hold must never be
         # removed as a side effect of another passenger's request.
         db.session.expire_all()
-        active_holds = SeatHold.query.filter(
+        # Load matching rows without a SQL datetime comparison. SQLite and
+        # other drivers can serialize naive timestamps differently; compare
+        # the normalized Python datetimes before expired-hold cleanup.
+        matching_holds = SeatHold.query.filter(
             SeatHold.trip_id == trip.id,
             SeatHold.seat_no.in_(seats),
-            SeatHold.expires_at > now,
         ).all()
         conflicting_hold = next(
-            (hold for hold in active_holds if hold.user_id != passenger_id), None
+            (hold for hold in matching_holds
+             if hold.user_id != passenger_id and hold.expires_at > now), None
         )
         if conflicting_hold:
             raise ValueError('One or more selected seats are temporarily held by another passenger. Choose different seats or try again after the hold expires.')
