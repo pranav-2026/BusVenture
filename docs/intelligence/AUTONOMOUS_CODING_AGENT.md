@@ -15,9 +15,7 @@ The coding agent is the development engine. It runs in a fresh GitHub-hosted Act
 
 ## Zero-cost model policy
 
-Primary model: `particle-ai/particle-1:free`.
-Fallback: `openrouter/free`, which selects an available free model.
-Both are free model IDs. No paid model is configured as a fallback. OpenRouter free endpoints are rate-limited and may be unavailable; a run stops rather than switching to a paid model. Current limits and model availability can change. Check OpenRouter's free-model page before relying on a particular model.
+Model route: `openrouter/free`, which selects an available free model. No paid model is configured as a fallback. OpenRouter free endpoints are rate-limited and may be unavailable; a run stops rather than switching to a paid model. Current limits and model availability can change. Check OpenRouter's free-model page before relying on a particular model. The selected free model must support tool/function calling; if it does not, the run stops without creating a PR.
 
 ## Permissions and safety
 
