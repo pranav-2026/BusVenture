@@ -81,10 +81,11 @@ jobs:
               raise SystemExit("Binary or symlink patches are not allowed")
           paths = set()
           for line in text.splitlines():
-              if line.startswith(("+++ b/", "--- a/")):
+              if line.startswith("+++ b/") or line.startswith("--- a/"):
                   value = line[6:]
-                  if value != "/dev/null":
-                      paths.add(value)
+                  if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+                      raise SystemExit("Control characters in patch path")
+                  paths.add(value)
           if not paths or len(paths) > 12:
               raise SystemExit("Patch must change 1-12 files")
           allowed = ("app/", "tests/", "docs/")
