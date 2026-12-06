@@ -13,6 +13,8 @@ concurrency:
 jobs:
   generate:
     if: github.repository == 'pranav-2026/BusVenture' && github.ref == 'refs/heads/main'
+    outputs:
+      has_patch: ${{ steps.patch_status.outputs.has_patch }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -35,7 +37,24 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           RUNNER_TEMP: ${{ runner.temp }}
         run: python scripts/coding_agent.py
+      - name: Check whether the agent produced a complete patch
+        id: patch_status
+        shell: bash
+        run: |
+          output_dir="${RUNNER_TEMP}/busventure-agent-output"
+          patch="${output_dir}/agent.patch"
+          task="${output_dir}/task.json"
+          if [[ -s "$patch" && -s "$task" ]]; then
+            echo "has_patch=true" >> "$GITHUB_OUTPUT"
+          elif [[ ! -e "$patch" && ! -e "$task" ]]; then
+            echo "has_patch=false" >> "$GITHUB_OUTPUT"
+            echo "Agent intentionally paused or produced no proposal; downstream jobs will be skipped."
+          else
+            echo "Agent output is incomplete; refusing to continue." >&2
+            exit 1
+          fi
       - name: Upload untrusted patch artifact
+        if: steps.patch_status.outputs.has_patch == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: busventure-ai-patch
@@ -47,6 +66,7 @@ jobs:
 
   validate:
     needs: generate
+    if: needs.generate.outputs.has_patch == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
