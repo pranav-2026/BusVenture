@@ -354,27 +354,31 @@ class TestWelcomeCoupon:
         assert response.status_code in (302, 200)
 
     def test_repeat_booking_no_auto_coupon(self, client, app):
+        # Keep only scalar IDs across app-context/session boundaries. ORM objects
+        # created in one context become detached when that context is closed.
         with app.app_context():
             if not Coupon.query.filter_by(code='WELCOME10').first():
                 db.session.add(Coupon(code='WELCOME10', kind='percent', value=10,
                                       min_amount=300, max_discount=150,
                                       usage_limit=500, per_user_limit=1, active=True))
             op = make_operator()
+            operator_id = op.id
             trip = make_trip(op)
             user = make_passenger(email='couponrepeat@example.test')
             make_booking(user, trip, reference='BVRPEAT01', status='confirmed',
                          payment_status='paid', seats='1A')
-            db.session.commit()
-            db.session.flush()
-            # Re-query both trip and user to ensure they're bound to the session
-            trip = Trip.query.get(trip.id)
-            user = User.query.get(user.id)
-            # Ensure session is fresh for test client operations
-            db.session.expire_all()
+
         login(client, 'couponrepeat@example.test', 'StrongPass123!')
-        trip2 = make_trip(op, days_from_now=5)
-        client.post(f'/passenger/hold/{trip2.id}', data={'seats': '2A'})
-        response = client.post(f'/passenger/book/{trip2.id}',
+
+        # Reload the operator in the new active session before creating trip 2.
+        with app.app_context():
+            op = db.session.get(User, operator_id)
+            assert op is not None
+            trip2 = make_trip(op, days_from_now=5)
+            trip2_id = trip2.id
+
+        client.post(f'/passenger/hold/{trip2_id}', data={'seats': '2A'})
+        response = client.post(f'/passenger/book/{trip2_id}',
                                data={'seats': '2A', 'traveller_profiles': []},
                                follow_redirects=False)
         assert response.status_code in (302, 200)
