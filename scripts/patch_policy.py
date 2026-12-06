@@ -181,6 +181,8 @@ def validate_worktree(paths: list[str]):
         removed=[x for x in diff.splitlines() if x.startswith("-") and not x.startswith("---")]
         approved={
             "            'user': {'supabase_uid': 'VARCHAR(36)'},",
+            "                    table_name = '\\"user\\"' if table == 'user' else table",
+            "                    db.session.execute(text(f'ALTER TABLE {table_name} ADD COLUMN {name} {definition}'))",
             "            'booking': {",
             "                'ticket_email_status': \"VARCHAR(20) NOT NULL DEFAULT 'pending'\",",
             "                'ticket_email_sent_at': 'DATETIME',",
