@@ -280,7 +280,7 @@ def login():
         else:
             try:
                 from .services.supabase_auth import request_email_otp
-                request_email_otp(email, should_create_user=False)
+                request_email_otp(email, should_create_user=(user.supabase_uid is None))
                 session['bv_otp_email']=email
                 session.pop('bv_pending_registration',None)
                 flash('A six-digit login code has been sent to your email.', 'success')
