@@ -365,8 +365,12 @@ class TestWelcomeCoupon:
             make_booking(user, trip, reference='BVRPEAT01', status='confirmed',
                          payment_status='paid', seats='1A')
             db.session.commit()
-            # Re-query the trip to ensure it's bound to the session
+            db.session.flush()
+            # Re-query both trip and user to ensure they're bound to the session
             trip = Trip.query.get(trip.id)
+            user = User.query.get(user.id)
+            # Ensure session is fresh for test client operations
+            db.session.expire_all()
         login(client, 'couponrepeat@example.test', 'StrongPass123!')
         trip2 = make_trip(op, days_from_now=5)
         client.post(f'/passenger/hold/{trip2.id}', data={'seats': '2A'})
