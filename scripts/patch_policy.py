@@ -84,34 +84,51 @@ def validate_patch_text(text: str, raw_size: int | None = None) -> list[str]:
     if any(p.search(text) for p in SECRET_PATTERNS): raise ValueError("Secret-like content detected.")
     return extract_paths(text)
 
-def validate_feature_module():
-    tree = ast.parse(Path("app/features/landing.py").read_text(encoding="utf-8"))
-    for node in tree.body:
+def validate_feature_source(source: str):
+    tree = ast.parse(source)
+    for index, node in enumerate(tree.body):
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str) and index == 0:
+            continue
         if isinstance(node, ast.ImportFrom):
-            if node.level or node.module != "flask" or any(a.name not in {"Blueprint","render_template"} for a in node.names):
+            if node.level or node.module != "flask" or any(a.name not in {"Blueprint", "render_template"} for a in node.names):
                 raise ValueError("Feature module may import only Flask Blueprint and render_template.")
-        elif isinstance(node, ast.Import):
-            raise ValueError("General imports are prohibited in autonomous feature modules.")
-        elif isinstance(node, ast.Assign):
-            if (len(node.targets)!=1 or not isinstance(node.targets[0],ast.Name) or node.targets[0].id!="features"
-                or not isinstance(node.value,ast.Call) or not isinstance(node.value.func,ast.Name) or node.value.func.id!="Blueprint"):
-                raise ValueError("Only the public features Blueprint may be assigned.")
-        elif isinstance(node, ast.FunctionDef):
-            if not node.decorator_list or len(node.body)!=1 or not isinstance(node.body[0],ast.Return):
-                raise ValueError("Feature views must be simple GET-only template renderers.")
-            for d in node.decorator_list:
-                if not isinstance(d,ast.Call) or not isinstance(d.func,ast.Attribute) or not isinstance(d.func.value,ast.Name) or d.func.value.id!="features" or d.func.attr!="route":
-                    raise ValueError("Feature views must use the public Blueprint route decorator.")
-                methods=next((k.value for k in d.keywords if k.arg=="methods"),None)
-                if methods is not None and (not isinstance(methods,(ast.List,ast.Tuple)) or any(not isinstance(x,ast.Constant) or x.value!="GET" for x in methods.elts)):
-                    raise ValueError("Autonomous routes must be GET-only.")
-            call=node.body[0].value
-            if (not isinstance(call,ast.Call) or not isinstance(call.func,ast.Name) or call.func.id!="render_template" or
-                not call.args or not isinstance(call.args[0],ast.Constant) or not isinstance(call.args[0].value,str) or
-                not call.args[0].value.startswith("features/")):
-                raise ValueError("Feature routes may only render their own feature templates.")
-        elif not isinstance(node,(ast.Expr,ast.Pass)):
-            raise ValueError("Unsupported statement in feature module.")
+            continue
+        if isinstance(node, ast.Assign):
+            if (len(node.targets) != 1 or not isinstance(node.targets[0], ast.Name) or node.targets[0].id != "features"
+                or not isinstance(node.value, ast.Call) or not isinstance(node.value.func, ast.Name) or node.value.func.id != "Blueprint"
+                or len(node.value.args) != 2 or not isinstance(node.value.args[0], ast.Constant) or node.value.args[0].value != "features"
+                or not isinstance(node.value.args[1], ast.Name) or node.value.args[1].id != "__name__" or node.value.keywords):
+                raise ValueError("Only features = Blueprint('features', __name__) may be defined.")
+            continue
+        if isinstance(node, ast.FunctionDef):
+            if node.args.args or node.args.posonlyargs or node.args.kwonlyargs or node.args.defaults or node.args.kw_defaults or node.args.vararg or node.args.kwarg:
+                raise ValueError("Public feature views cannot accept request-controlled function arguments.")
+            if len(node.decorator_list) != 1 or len(node.body) != 1 or not isinstance(node.body[0], ast.Return):
+                raise ValueError("Feature views must be one-decorator, one-return read-only handlers.")
+            decorator = node.decorator_list[0]
+            if (not isinstance(decorator, ast.Call) or not isinstance(decorator.func, ast.Attribute)
+                or not isinstance(decorator.func.value, ast.Name) or decorator.func.value.id != "features"
+                or decorator.func.attr != "route" or len(decorator.args) != 1
+                or not isinstance(decorator.args[0], ast.Constant) or not isinstance(decorator.args[0].value, str)):
+                raise ValueError("Feature views must use a literal public Blueprint route.")
+            for keyword in decorator.keywords:
+                if keyword.arg != "methods" or not isinstance(keyword.value, (ast.List, ast.Tuple)) or len(keyword.value.elts) != 1 or not isinstance(keyword.value.elts[0], ast.Constant) or keyword.value.elts[0].value != "GET":
+                    raise ValueError("Autonomous feature routes must be GET-only.")
+            call = node.body[0].value
+            if (not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name) or call.func.id != "render_template"
+                or len(call.args) != 1 or call.keywords or not isinstance(call.args[0], ast.Constant)
+                or not isinstance(call.args[0].value, str) or not call.args[0].value.startswith("features/")):
+                raise ValueError("Feature views may only render one literal path under features/.")
+            continue
+        raise ValueError("Unsupported statement in autonomous feature module.")
+    if not any(isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "features" for t in n.targets) for n in tree.body):
+        raise ValueError("Feature blueprint is missing.")
+    if not any(isinstance(n, ast.FunctionDef) for n in tree.body):
+        raise ValueError("At least one public read-only feature route is required.")
+
+
+def validate_feature_module():
+    validate_feature_source(Path("app/features/landing.py").read_text(encoding="utf-8"))
 
 def validate_worktree(paths: list[str]):
     if "app/features/landing.py" in paths: validate_feature_module()
