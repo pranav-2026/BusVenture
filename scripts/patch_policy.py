@@ -59,7 +59,7 @@ def allowed(path: str, status: str) -> bool:
     if path.startswith("docs/") and path.count("/") == 1: return suffix in (".md", ".txt")
     if path == "app/features/landing.py": return status == "added"
     if path.startswith("app/templates/features/"): return status == "added" and suffix == ".html"
-    return bool(re.fullmatch(r"tests/test_ai_features_[a-z0-9_]+\\.py", path)) and status == "added"
+    return bool(re.fullmatch(r"tests/test_ai_features_[a-z0-9_]+\.py", path)) and status == "added"
 
 def extract_file_changes(text: str) -> dict[str, str]:
     lines = text.splitlines()
@@ -183,11 +183,11 @@ def validate_worktree(paths: list[str]):
             "            'user': {'supabase_uid': 'VARCHAR(36)'},",
             "                    table_name = '\\"user\\"' if table == 'user' else table",
             "                    db.session.execute(text(f'ALTER TABLE {table_name} ADD COLUMN {name} {definition}'))",
-            "            'booking': {",
-            "                'ticket_email_status': \"VARCHAR(20) NOT NULL DEFAULT 'pending'\",",
-            "                'ticket_email_sent_at': 'DATETIME',",
-            "                'ticket_email_error': \"VARCHAR(300) DEFAULT ''\",",
-            "            },",
+            "        additions['booking'].update({",
+            "            'ticket_email_status': \"VARCHAR(20) NOT NULL DEFAULT 'pending'\",",
+            "            'ticket_email_sent_at': 'DATETIME',",
+            "            'ticket_email_error': \"VARCHAR(300) DEFAULT ''\",",
+            "        })",
             "        if 'user' in inspector.get_table_names():",
             "            db.session.execute(text('CREATE UNIQUE INDEX IF NOT EXISTS ix_user_supabase_uid ON \\"user\\" (supabase_uid)'))",
         }
