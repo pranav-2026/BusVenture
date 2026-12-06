@@ -121,7 +121,7 @@ jobs:
               raise SystemExit("Task title and summary must be text")
           title = title.strip()[:90] or "BusVenture improvement"
           summary = summary.strip()[:3500]
-          subprocess.run(["git", "add", "--", "app/static/css", "docs"], check=True)
+          subprocess.run(["git", "add", "--", "app/static/css", "app/static/js/features", "app/templates/features", "app/features", "app/__init__.py", "tests", "docs"], check=True)
           if subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode == 0:
               raise SystemExit("No staged changes")
           branch = "ai/weekly-" + os.environ["RUN_ID"]
@@ -143,8 +143,8 @@ jobs:
                   return json.loads(response.read().decode())
           body = ("## Automated proposal — human review required\n\n" + summary +
                   "\n\n### Safety\n- Created as a draft; never auto-merged or deployed.\n"
-                  "- AI write scope is limited to static CSS and ordinary documentation.\n"
-                  "- Patch paths, file count, line count, size and secret-like content are checked in both validation and publishing jobs.\n"
+                  "- AI may propose new isolated public, read-only feature pages, feature-specific assets and additive tests; booking/payment/authentication/authorization and operator/admin mutations remain protected.\n"
+                  "- A shared validator checks both jobs: strict path/status allowlists, feature-module AST restrictions, exact app registration changes, file/line/size limits and secret-like content.\n"
                   "- Review the complete diff and CI before manually merging.")
           result = api("/pulls", {"title": "[AI draft] " + title, "head": branch,
                                   "base": "main", "body": body, "draft": True})
