@@ -25,11 +25,11 @@ MAX_TURNS = 24
 MAX_CHANGED_FILES = 12
 MAX_DIFF_LINES = 800
 MODEL_ORDER = ["openrouter/free"]
-ALLOWED_WRITE_ROOTS = ("app/static/css/", "app/static/js/features/", "app/templates/features/", "app/features/", "tests/", "docs/")
+ALLOWED_WRITE_ROOTS = ("app/static/css/", "app/templates/features/", "app/features/", "tests/", "docs/")
 READ_BLOCKED_PARTS = (".env", "instance/", ".git/", "app/secrets/", "app/uploads/", "app/static/uploads/", "tests/", "migrations/", "app/routes.py", "app/models.py", "app/stage8_routes.py", "app/admin_pro_routes.py", "app/extensions.py", "config.py", "app/templates/auth/", "app/templates/passenger/book.html", "app/templates/passenger/booking.html", "app/templates/passenger/pay.html")
 PROTECTED_READ_PATHS = ("tests/conftest.py",)
 PROTECTED_WRITE_PATHS = ("docs/research/", "docs/intelligence/")
-ALLOWED_TEXT_SUFFIXES = (".css", ".js", ".html", ".py", ".md", ".txt")
+ALLOWED_TEXT_SUFFIXES = (".css", ".html", ".py", ".md", ".txt")
 from scripts.patch_policy import SECRET_PATTERNS as PATCH_SECRET_PATTERNS
 SECRET_PATTERNS = list(PATCH_SECRET_PATTERNS)
 SYSTEM_PROMPT = """You are BusVenture's autonomous feature developer. Select ONE small, valuable, reviewable public-facing feature per run.
@@ -62,7 +62,7 @@ Use tools to inspect files. Never invent command output. Do not execute code. Fi
 TOOLS = [
     {"type": "function", "function": {"name": "list_files", "description": "List readable project files for context; only CSS/docs and new isolated public feature files/tests may be written.", "parameters": {"type": "object", "properties": {}, "required": [], "additionalProperties": False}}},
     {"type": "function", "function": {"name": "read_file", "description": "Read a tracked UTF-8 repository file. Use this to inspect code before editing.", "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"], "additionalProperties": False}}},
-    {"type": "function", "function": {"name": "write_file", "description": "Write CSS/docs or create new isolated public feature modules, templates, feature JavaScript and additive AI feature tests; protected paths and overwrites are rejected.", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}}, "required": ["path", "content"], "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "write_file", "description": "Write CSS/docs or create new isolated public feature modules, templates, JavaScript and additive AI feature tests; protected paths and overwrites are rejected.", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}}, "required": ["path", "content"], "additionalProperties": False}}},
     {"type": "function", "function": {"name": "inspect_diff", "description": "Inspect the current patch and change summary before finishing.", "parameters": {"type": "object", "properties": {}, "required": [], "additionalProperties": False}}},
     {"type": "function", "function": {"name": "finish_task", "description": "Submit the completed task title and summary after inspecting a non-empty focused diff. A separate secret-free job will run tests.", "parameters": {"type": "object", "properties": {"title": {"type": "string"}, "summary": {"type": "string"}}, "required": ["title", "summary"], "additionalProperties": False}}},
 ]
@@ -118,8 +118,6 @@ def is_writable(raw: str) -> bool:
         return True
     if raw.startswith("app/templates/features/"):
         return suffix == ".html"
-    if raw.startswith("app/static/js/features/"):
-        return suffix == ".js"
     if raw.startswith("tests/"):
         return bool(re.fullmatch(r"tests/test_ai_features_[a-z0-9_]+\.py", raw))
     return False
@@ -288,7 +286,7 @@ def run_agent() -> None:
         {"role": "user", "content": (
             "Start one small, high-value BusVenture feature task. First inspect the repository file list, README, "
             "newest research report, docs/intelligence/PRODUCT_BENCHMARK_GUIDE.md, relevant stage reports and app/__init__.py. "
-            "Choose a useful public-facing information/discovery feature or front-end enhancement. Add a GET-only public blueprint, its own template and feature-specific JavaScript, plus additive tests. Do not touch booking, payment, refunds, authentication, authorization, admin/operator mutations, models, existing routes or protected files. "
+            "Choose a useful public-facing information/discovery feature or front-end enhancement. Add a GET-only public blueprint, its own template and JavaScript, plus additive tests. Do not touch booking, payment, refunds, authentication, authorization, admin/operator mutations, models, existing routes or protected files. "
             "Prefer a small working feature with focused regression tests over speculative integrations. Do not make a broad rewrite. "
             "Use only the provided tools. Do not run or execute code; a separate isolated job will test the patch. "
             "Inspect the diff and call finish_task. If you cannot safely finish a focused patch, stop without finish_task."
