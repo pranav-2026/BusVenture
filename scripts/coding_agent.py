@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 API = "https://openrouter.ai/api/v1/chat/completions"
 GITHUB_API = "https://api.github.com"
 REPO = os.environ.get("GITHUB_REPOSITORY", "pranav-2026/BusVenture")
