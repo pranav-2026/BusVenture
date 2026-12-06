@@ -1,6 +1,11 @@
 {% extends 'base.html' %}
 {% block title %}BusVenture — Travel smarter{% endblock %}
 {% block content %}
+<div class="dev-banner" role="alert">
+  <input type="checkbox" id="dismiss-dev-banner" class="dev-banner-checkbox" hidden>
+  <span class="dev-banner-message">🚧 BusVenture is under development. Payments are simulated — no real money is transferred.</span>
+  <label for="dismiss-dev-banner" class="dev-banner-dismiss-btn" aria-label="Dismiss this notice">×</label>
+</div>
 <section class="hero hero-premium">
   <div class="hero-copy">
     <span class="eyebrow">THE SMARTER WAY TO TRAVEL</span>
