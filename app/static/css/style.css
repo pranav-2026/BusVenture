@@ -31,3 +31,56 @@ body{background:var(--bg);color:var(--ink);transition:background .2s,color .2s}.
 .trip-select-callout{background:var(--surface-soft);border:1px solid var(--line);padding:13px;border-radius:11px;margin:12px 0}.trip-select-callout label{max-width:520px}.selected-trip-summary{display:flex;justify-content:space-between;align-items:center;gap:14px;background:color-mix(in srgb,var(--red) 6%,var(--surface));border:1px solid color-mix(in srgb,var(--red) 20%,var(--line));border-radius:12px;padding:14px 17px;margin:12px 0}.selected-trip-summary strong,.selected-trip-summary small{display:block}.selected-trip-summary small{color:var(--muted);font-size:11px}.selected-trip-summary .trip-booking-count{padding:0}.selected-trip-summary .trip-booking-count strong{font-size:30px}@media(max-width:620px){.selected-trip-summary{align-items:flex-start;flex-direction:column}}
 
 .search-bus-photo{width:100%;max-width:260px;height:112px;object-fit:cover;border-radius:10px;margin-bottom:9px;border:1px solid var(--line)}
+
+/* Skip to content link - visually hidden until keyboard focus */
+.skip-link{
+  position:absolute;
+  left:-9999px;
+  top:auto;
+  width:1px;
+  height:1px;
+  overflow:hidden;
+  z-index:-1;
+}
+.skip-link:focus{
+  position:fixed;
+  top:10px;
+  left:10px;
+  right:auto;
+  bottom:auto;
+  width:auto;
+  height:auto;
+  overflow:visible;
+  z-index:10000;
+  padding:10px 16px;
+  background:#fff;
+  color:var(--ink);
+  border:2px solid var(--red);
+  border-radius:8px;
+  font-weight:700;
+  font-size:14px;
+  text-decoration:none;
+  box-shadow:0 4px 12px rgba(0,0,0,.15);
+}
+
+/* Visible keyboard focus states for all interactive elements */
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{
+  outline:2px solid var(--red);
+  outline-offset:2px;
+}
+
+/* Homepage search input focus states */
+#home-search input:focus-visible{
+  border-color:var(--red);
+  outline:2px solid var(--red);
+  outline-offset:2px;
+}
+
+/* Homepage search button focus states */
+#home-search .btn.primary:focus-visible{
+  outline:3px solid color-mix(in srgb,var(--red) 40%,white);
+  outline-offset:3px;
+}
+
+/* Highlight icon SVG colour follows accent */
+.highlight-icon svg{color:var(--red);display:inline-block;vertical-align:middle;}
