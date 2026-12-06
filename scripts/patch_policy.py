@@ -115,6 +115,15 @@ def validate_feature_module():
 
 def validate_worktree(paths: list[str]):
     if "app/features/landing.py" in paths: validate_feature_module()
+    for name in paths:
+        if name.startswith("app/templates/features/"):
+            content = Path(name).read_text(encoding="utf-8").lower()
+            if any(token in content for token in ("<form", "<iframe", "<object", "<embed", "javascript:")):
+                raise ValueError("Feature templates cannot contain forms or embedded active content.")
+        if name.startswith("app/static/js/features/"):
+            content = Path(name).read_text(encoding="utf-8")
+            if re.search(r"\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon)\b|document\.cookie|localStorage|sessionStorage", content, re.IGNORECASE):
+                raise ValueError("Feature JavaScript cannot make network requests or access browser storage/cookies.")
     if "app/__init__.py" in paths:
         diff=subprocess.check_output(["git","diff","--unified=0","--","app/__init__.py"],text=True)
         added=[x[1:] for x in diff.splitlines() if x.startswith("+") and not x.startswith("+++")]
