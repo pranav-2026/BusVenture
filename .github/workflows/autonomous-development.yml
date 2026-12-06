@@ -121,7 +121,7 @@ jobs:
               raise SystemExit("Task title and summary must be text")
           title = title.strip()[:90] or "BusVenture improvement"
           summary = summary.strip()[:3500]
-          subprocess.run(["git", "add", "--", "app/static/css", "app/static/js/features", "app/templates/features", "app/features", "app/__init__.py", "tests", "docs"], check=True)
+          subprocess.run(["git", "add", "-A"], check=True)
           if subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode == 0:
               raise SystemExit("No staged changes")
           branch = "ai/weekly-" + os.environ["RUN_ID"]
