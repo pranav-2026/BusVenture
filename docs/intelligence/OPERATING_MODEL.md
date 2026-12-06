@@ -10,7 +10,7 @@ A cloud-only, free-tier-oriented R&D and controlled feature-development loop. No
 - Schedules are UTC cron values; see [SCHEDULES.md](SCHEDULES.md).
 
 ## Controlled feature scope
-Permitted: new isolated public GET-only feature blueprint, its own templates, feature-specific JavaScript, CSS, additive tests with the `test_ai_features_*.py` name, and ordinary root-level docs. The only existing Python file it may modify is `app/__init__.py`, and only by adding two exact blueprint registration lines.
+Permitted: new isolated public GET-only feature blueprint, its own templates, CSS, additive tests with the `test_ai_features_*.py` name, and ordinary root-level docs. The only existing Python file it may modify is `app/__init__.py`, and only by adding two exact blueprint registration lines.
 
 Prohibited: existing routes, models, authentication/authorization, booking, payment/refund, admin/operator mutations, existing templates/JavaScript/tests, dependencies, workflows, scripts, configuration, secrets, migrations, databases, deployment and production settings. AI-generated feature views may only render their own templates; they cannot access the database, session, user identity, external services or state-changing endpoints.
 
