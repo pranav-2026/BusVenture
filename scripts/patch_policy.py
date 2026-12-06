@@ -1,6 +1,6 @@
-"""Fail-closed validation for untrusted AI-generated patches."""
+"""Fail-closed policy for autonomous public-feature proposals."""
 from __future__ import annotations
-
+import ast
 import re
 import subprocess
 from pathlib import Path, PurePosixPath
@@ -8,138 +8,145 @@ from pathlib import Path, PurePosixPath
 MAX_PATCH_BYTES = 2_000_000
 MAX_FILES = 12
 MAX_CHANGED_LINES = 800
-ALLOWED_PREFIXES = ("app/static/css/", "docs/")
 DENIED_PREFIXES = ("docs/intelligence/", "docs/research/")
-ALLOWED_SUFFIXES = (".css", ".md", ".txt")
-
 SECRET_PATTERNS = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
-    r"sk-or-v1-[A-Za-z0-9]{20,}",
-    r"AIza[0-9A-Za-z_-]{30,}",
-    r"gh[pousr]_[A-Za-z0-9_]{20,}",
-    r"github_pat_[A-Za-z0-9_]{20,}",
-    r"AKIA[0-9A-Z]{16}",
-    r"(?<![A-Z0-9])(?:sk|rk)_live_[A-Za-z0-9]{16,}",
-    r"xox[baprs]-[A-Za-z0-9-]{10,}",
-    r"-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----",
+    r"sk-or-v1-[A-Za-z0-9]{20,}", r"AIza[0-9A-Za-z_-]{30,}",
+    r"gh[pousr]_[A-Za-z0-9_]{20,}", r"github_pat_[A-Za-z0-9_]{20,}",
+    r"AKIA[0-9A-Z]{16}", r"(?<![A-Z0-9])(?:sk|rk)_live_[A-Za-z0-9]{16,}",
+    r"xox[baprs]-[A-Za-z0-9-]{10,}", r"-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----",
     r"""(?:api[_-]?key|client[_-]?secret|access[_-]?token|password)\s*[:=]\s*['"][^'"\s]{12,}['"]""",
     r"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
     r"https?://[^/\s:@]+:[^/\s@]{8,}@",
 ))
 
-
-def _clean_path(raw: str, prefix: str) -> str:
+def _path(raw: str, prefix: str) -> str:
     if not raw.startswith(prefix):
-        raise ValueError("Patch path is missing its expected git prefix.")
+        raise ValueError("Malformed diff path.")
     name = raw[len(prefix):]
-    path = PurePosixPath(name)
-    if (not name or name.startswith("/") or "\\" in name or
-            any(ord(ch) < 32 or ord(ch) == 127 for ch in name) or
-            any(part in ("", ".", "..") for part in name.split("/")) or
-            str(path) != name or any(ch.isspace() for ch in name) or
-            not name.startswith(ALLOWED_PREFIXES) or
-            name.startswith(DENIED_PREFIXES) or
-            path.suffix.lower() not in ALLOWED_SUFFIXES):
-        raise ValueError("Protected or unsupported patch path: " + name)
+    p = PurePosixPath(name)
+    if (not name or name.startswith("/") or "\\" in name or str(p) != name or
+        any(x in ("", ".", "..") for x in name.split("/")) or
+        any(ord(c) < 32 or ord(c) == 127 or c.isspace() for c in name)):
+        raise ValueError("Unsafe or ambiguous patch path.")
     return name
 
+def allowed(path: str, status: str) -> bool:
+    if status == "deleted" or any(path.startswith(x) for x in DENIED_PREFIXES):
+        return False
+    suffix = PurePosixPath(path).suffix.lower()
+    if path.startswith("app/static/css/"): return suffix == ".css"
+    if path.startswith("docs/") and path.count("/") == 1: return suffix in (".md", ".txt")
+    if path == "app/__init__.py": return status == "modified"
+    if path == "app/features/landing.py": return status == "added"
+    if path.startswith("app/templates/features/"): return status == "added" and suffix == ".html"
+    if path.startswith("app/static/js/features/"): return status == "added" and suffix == ".js"
+    return bool(re.fullmatch(r"tests/test_ai_features_[a-z0-9_]+\.py", path)) and status == "added"
 
-def extract_paths(patch_text: str) -> list[str]:
-    """Parse only file-header pairs immediately after each diff --git marker."""
-    lines = patch_text.splitlines()
-    paths: set[str] = set()
-    index = 0
-    while index < len(lines):
-        if not lines[index].startswith("diff --git "):
-            index += 1
+def extract_file_changes(text: str) -> dict[str, str]:
+    lines = text.splitlines()
+    changes: dict[str, str] = {}
+    i = 0
+    while i < len(lines):
+        if not lines[i].startswith("diff --git "):
+            i += 1
             continue
-        if index + 2 >= len(lines):
-            raise ValueError("Incomplete unified-diff file headers.")
-        old_header, new_header = lines[index + 1], lines[index + 2]
-        if not old_header.startswith("--- ") or not new_header.startswith("+++ "):
-            raise ValueError("Malformed unified-diff file headers.")
-        old_value = old_header[4:].split("\t", 1)[0]
-        new_value = new_header[4:].split("\t", 1)[0]
-        if old_value.startswith('"') or new_value.startswith('"'):
-            raise ValueError("Quoted patch paths are not supported.")
-        if old_value == "/dev/null":
-            if not new_value.startswith("b/"):
-                raise ValueError("Malformed new-file patch.")
-            paths.add(_clean_path(new_value, "b/"))
-        elif new_value == "/dev/null":
-            if not old_value.startswith("a/"):
-                raise ValueError("Malformed deletion patch.")
-            paths.add(_clean_path(old_value, "a/"))
+        if i + 2 >= len(lines) or not lines[i+1].startswith("--- ") or not lines[i+2].startswith("+++ "):
+            raise ValueError("Malformed unified diff headers.")
+        old, new = lines[i+1][4:].split("\t",1)[0], lines[i+2][4:].split("\t",1)[0]
+        if old.startswith('"') or new.startswith('"'): raise ValueError("Quoted paths are not supported.")
+        if old == "/dev/null":
+            if not new.startswith("b/"): raise ValueError("Malformed added file.")
+            path, status = _path(new,"b/"), "added"
+        elif new == "/dev/null":
+            if not old.startswith("a/"): raise ValueError("Malformed deleted file.")
+            path, status = _path(old,"a/"), "deleted"
         else:
-            if not old_value.startswith("a/") or not new_value.startswith("b/"):
-                raise ValueError("Unexpected unified-diff file path.")
-            paths.add(_clean_path(old_value, "a/"))
-            paths.add(_clean_path(new_value, "b/"))
-        index += 3
-    if not paths or len(paths) > MAX_FILES:
-        raise ValueError(f"Patch must change 1-{MAX_FILES} supported files.")
-    return sorted(paths)
+            if not old.startswith("a/") or not new.startswith("b/"): raise ValueError("Malformed file path.")
+            a,b = _path(old,"a/"),_path(new,"b/")
+            if a != b: raise ValueError("Renames are not allowed.")
+            path,status = a,"modified"
+        if path in changes or not allowed(path,status):
+            raise ValueError(f"AI change outside approved scope: {path} ({status}).")
+        changes[path] = status
+        i += 3
+    if not changes or len(changes) > MAX_FILES: raise ValueError(f"Patch must change 1-{MAX_FILES} approved files.")
+    return changes
 
+def extract_paths(text: str) -> list[str]:
+    return sorted(extract_file_changes(text))
 
-def validate_patch_text(patch_text: str, raw_size: int | None = None) -> list[str]:
-    encoded = patch_text.encode("utf-8")
-    if not encoded or len(encoded) > MAX_PATCH_BYTES or (raw_size is not None and raw_size > MAX_PATCH_BYTES):
+def validate_patch_text(text: str, raw_size: int | None = None) -> list[str]:
+    size = len(text.encode("utf-8"))
+    if not size or size > MAX_PATCH_BYTES or (raw_size is not None and raw_size > MAX_PATCH_BYTES):
         raise ValueError("Patch is empty or exceeds 2 MB.")
-    if any(marker in patch_text for marker in (
-        "GIT binary patch", "Binary files ", "new file mode 120000", "old mode 120000"
-    )):
-        raise ValueError("Binary or symlink patches are not allowed.")
-    for pattern in SECRET_PATTERNS:
-        if pattern.search(patch_text):
-            raise ValueError("Secret-like content detected in patch.")
-    return extract_paths(patch_text)
+    if any(x in text for x in ("GIT binary patch","Binary files ","new file mode 120000","old mode 120000")):
+        raise ValueError("Binary and symlink patches are prohibited.")
+    if any(p.search(text) for p in SECRET_PATTERNS): raise ValueError("Secret-like content detected.")
+    return extract_paths(text)
 
+def validate_feature_module():
+    tree = ast.parse(Path("app/features/landing.py").read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom):
+            if node.level or node.module != "flask" or any(a.name not in {"Blueprint","render_template"} for a in node.names):
+                raise ValueError("Feature module may import only Flask Blueprint and render_template.")
+        elif isinstance(node, ast.Import):
+            raise ValueError("General imports are prohibited in autonomous feature modules.")
+        elif isinstance(node, ast.Assign):
+            if (len(node.targets)!=1 or not isinstance(node.targets[0],ast.Name) or node.targets[0].id!="features"
+                or not isinstance(node.value,ast.Call) or not isinstance(node.value.func,ast.Name) or node.value.func.id!="Blueprint"):
+                raise ValueError("Only the public features Blueprint may be assigned.")
+        elif isinstance(node, ast.FunctionDef):
+            if not node.decorator_list or len(node.body)!=1 or not isinstance(node.body[0],ast.Return):
+                raise ValueError("Feature views must be simple GET-only template renderers.")
+            for d in node.decorator_list:
+                if not isinstance(d,ast.Call) or not isinstance(d.func,ast.Attribute) or not isinstance(d.func.value,ast.Name) or d.func.value.id!="features" or d.func.attr!="route":
+                    raise ValueError("Feature views must use the public Blueprint route decorator.")
+                methods=next((k.value for k in d.keywords if k.arg=="methods"),None)
+                if methods is not None and (not isinstance(methods,(ast.List,ast.Tuple)) or any(not isinstance(x,ast.Constant) or x.value!="GET" for x in methods.elts)):
+                    raise ValueError("Autonomous routes must be GET-only.")
+            call=node.body[0].value
+            if (not isinstance(call,ast.Call) or not isinstance(call.func,ast.Name) or call.func.id!="render_template" or
+                not call.args or not isinstance(call.args[0],ast.Constant) or not isinstance(call.args[0].value,str) or
+                not call.args[0].value.startswith("features/")):
+                raise ValueError("Feature routes may only render their own feature templates.")
+        elif not isinstance(node,(ast.Expr,ast.Pass)):
+            raise ValueError("Unsupported statement in feature module.")
+
+def validate_worktree(paths: list[str]):
+    if "app/features/landing.py" in paths: validate_feature_module()
+    if "app/__init__.py" in paths:
+        diff=subprocess.check_output(["git","diff","--unified=0","--","app/__init__.py"],text=True)
+        added=[x[1:] for x in diff.splitlines() if x.startswith("+") and not x.startswith("+++")]
+        removed=[x for x in diff.splitlines() if x.startswith("-") and not x.startswith("---")]
+        if removed or sorted(added)!=sorted(["from .features.landing import features","    app.register_blueprint(features)"]):
+            raise ValueError("app/__init__.py may only add the approved public-feature import and registration.")
 
 def validate_and_apply(patch_file: str) -> list[str]:
-    patch_path = Path(patch_file)
-    raw = patch_path.read_bytes()
-    try:
-        patch_text = raw.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise ValueError("Patch must be UTF-8 text.") from exc
-    paths = validate_patch_text(patch_text, len(raw))
-    subprocess.run(["git", "apply", "--check", str(patch_path)], check=True)
-    subprocess.run(["git", "apply", str(patch_path)], check=True)
-    # Make new files visible to git diff; skip tracked deletions.
-    new_files = []
-    for name in paths:
-        tracked = subprocess.run(
-            ["git", "ls-files", "--error-unmatch", "--", name],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
-        )
-        if tracked.returncode and Path(name).is_file():
-            new_files.append(name)
-    if new_files:
-        subprocess.run(["git", "add", "--intent-to-add", "--", *new_files], check=True)
-    subprocess.run(["git", "diff", "--check"], check=True)
-    stat = subprocess.check_output(["git", "diff", "--numstat"], text=True)
-    changed = 0
-    for row in stat.splitlines():
-        added, removed, *_ = row.split("\t")
-        if not added.isdigit() or not removed.isdigit():
-            raise ValueError("Binary or non-text changes are not allowed.")
-        changed += int(added) + int(removed)
-    if changed > MAX_CHANGED_LINES:
-        raise ValueError("Patch exceeds 800 changed lines.")
-    actual = subprocess.check_output(["git", "diff", "--name-only"], text=True).splitlines()
-    untracked = subprocess.check_output(
-        ["git", "ls-files", "--others", "--exclude-standard"], text=True
-    ).splitlines()
-    if sorted(set(actual) | set(untracked)) != paths:
-        raise ValueError("Patch headers do not match the applied file changes.")
-    return paths
+    path=Path(patch_file)
+    raw=path.read_bytes()
+    try: text=raw.decode("utf-8")
+    except UnicodeDecodeError as exc: raise ValueError("Patch must be UTF-8.") from exc
+    changes=extract_file_changes(text)
+    validate_patch_text(text,len(raw))
+    subprocess.run(["git","apply","--check",str(path)],check=True)
+    subprocess.run(["git","apply",str(path)],check=True)
+    added=[p for p,s in changes.items() if s=="added"]
+    if added: subprocess.run(["git","add","--intent-to-add","--",*added],check=True)
+    subprocess.run(["git","diff","--check"],check=True)
+    count=0
+    for row in subprocess.check_output(["git","diff","--numstat"],text=True).splitlines():
+        a,d,*_=row.split("\t")
+        if not a.isdigit() or not d.isdigit(): raise ValueError("Binary changes are prohibited.")
+        count+=int(a)+int(d)
+    if count>MAX_CHANGED_LINES: raise ValueError("Patch exceeds 800 changed lines.")
+    actual=subprocess.check_output(["git","diff","--name-only"],text=True).splitlines()
+    untracked=subprocess.check_output(["git","ls-files","--others","--exclude-standard"],text=True).splitlines()
+    if sorted(set(actual)|set(untracked))!=sorted(changes): raise ValueError("Patch headers do not match applied changes.")
+    validate_worktree(sorted(changes))
+    return sorted(changes)
 
-
-if __name__ == "__main__":
+if __name__=="__main__":
     import sys
-
-    if len(sys.argv) != 2:
-        raise SystemExit("Usage: python -m scripts.patch_policy PATCH_FILE")
-    validated = validate_and_apply(sys.argv[1])
-    print("Validated patch paths:")
-    for item in validated:
-        print("- " + item)
+    if len(sys.argv)!=2: raise SystemExit("Usage: python -m scripts.patch_policy PATCH_FILE")
+    for item in validate_and_apply(sys.argv[1]): print("- "+item)
