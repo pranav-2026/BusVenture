@@ -8,7 +8,7 @@ class User(UserMixin, db.Model):
     name = db.Column(db.String(100), nullable=False)
     email = db.Column(db.String(160), unique=True, nullable=False, index=True)
     phone = db.Column(db.String(25), default='')
-    password_hash = db.Column(db.String(255), nullable=True)
+    password_hash = db.Column(db.String(255), nullable=False)
     supabase_uid = db.Column(db.String(36), unique=True, nullable=True, index=True)
     role = db.Column(db.String(20), default='passenger', nullable=False, index=True)
     status = db.Column(db.String(20), default='active', nullable=False)
