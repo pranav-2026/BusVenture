@@ -1,60 +1,33 @@
-# BusVenture Intelligence — Phase A operating model
+# BusVenture intelligence operating model
 
 ## Purpose
+A cloud-only, free-tier-oriented R&D and development loop around the existing Flask application. No local tools, local model, local server, production database, live payment or deployment access is provided.
 
-Provide a low-maintenance, cloud-run R&D loop around the existing Stage 9 Flask application. This layer is separate from the passenger/operator/admin application and does not modify its runtime behavior or database.
+## Automated workflows
+- **CI**: read-only workflow permissions; compiles Python and runs pytest on GitHub-hosted runners.
+- **Weekly R&D**: Sunday 08:00 IST; gathers public feeds and writes a dated research report under docs/research. Research changes are submitted through a human-review PR; no direct main push.
+- **Autonomous development**: Sunday 09:00 IST; generates one bounded product/code improvement, validates it in a separate secret-free job, and opens a draft PR after tests pass.
 
-## Current automation
+## Product strategy
+Use public bus-booking platforms such as redBus, AbhiBus and MakeMyTrip as research references for professional passenger and operator experiences. Build original BusVenture features and visual identity. Research reports must link sources and distinguish verified facts from hypotheses. Prioritize usability and end-to-end workflow quality over speculative integrations.
 
-1. **CI (`.github/workflows/ci.yml`)** runs on pushes, pull requests to `main`, and manual dispatch. It installs the existing development requirements, compiles Python, and runs pytest on GitHub-hosted Ubuntu/Python 3.11.
-2. **Weekly R&D (`.github/workflows/weekly-research.yml`)** runs Sundays at 02:30 UTC or manually. It reads public RSS/Atom feeds, sends a bounded digest to OpenRouter, falls back to Gemini if OpenRouter fails, and writes a dated Markdown report under `docs/research/`.
-3. If neither API secret exists or both providers fail, the workflow writes a source digest rather than failing or spending money.
+## Security boundaries
+- Generation has model credentials and GitHub read-only permissions only. The model cannot execute code, push, create PRs, merge or deploy.
+- Validation receives an untrusted patch on a fresh runner with no secrets or write token. It alone installs existing test dependencies and executes compile/pytest.
+- Publishing receives only the tested patch. It independently checks file paths, size and secret-like strings, then opens a draft PR. It does not execute generated code.
+- The publishing token needs contents write and pull-requests write to push a branch and open a PR. These permissions could technically permit more repository actions than the agent's intended behavior. Protect main with mandatory human review and CI, and disallow bot/admin bypass. No workflow auto-merges.
+- The agent cannot edit workflows, scripts, dependencies, configuration, migrations, secrets, deployment or production files.
+- No paid model fallback, new dependency, production data, real payment/refund, messaging or hardware integration.
+- Scheduled GitHub Actions are best-effort and subject to quota and provider availability.
 
-## Autonomy boundary
+## Free-tier policy
+Coding uses OpenRouter openrouter/free only. Research may use configured providers as described in its workflow, but must not switch to a paid route. If free model capacity is unavailable, coding stops. The repository owner should not enable billing, purchased credits or automatic top-up for this automation.
 
-Autonomous: source collection, research synthesis, report generation, and committing reports to the repository.
+## Human responsibility
+The owner's role is to audit proposed changes and manually merge acceptable PRs. For every PR: inspect full diff, verify exact-head CI, review tests and security invariants, reject speculative or unsupported claims, and merge only when satisfied. No automatic merge/deploy is permitted.
 
-Not autonomous in Phase A: editing Flask code, changing dependencies, changing database schema, opening/merging code PRs, deploying the application, handling payments, or accessing passenger/operator records. Candidate work is reported for later implementation. This boundary protects existing Stage 1–9 behavior while the baseline tests are first run in cloud CI.
-
-## Secrets
-
-Add repository Actions secrets:
-
-- `OPENROUTER_API_KEY` — primary provider.
-- `GEMINI_API_KEY` — optional fallback provider.
-
-Both are optional at runtime. The workflow never prints keys. Keep model IDs configurable through workflow environment variables. OpenRouter free model availability and quotas can change; Gemini free-tier availability and data terms can change. No paid fallback is configured. Do not put personal, passenger, operator, credential, or payment data in prompts.
-
-## Zero-cost safeguards
-
-- No paid API fallback, billing setup, cloud database, or hosting is provisioned by this phase.
-- GitHub Actions usage is subject to the account/repository's current free quota and fair-use limits. A public repository generally receives free standard GitHub-hosted runner usage, but confirm current GitHub terms.
-- Scheduled GitHub workflows can be delayed or disabled by GitHub; they are best-effort, not a guaranteed always-on service.
-- The report workflow uses public feeds only and has network timeouts and item/response size limits.
-- `GITHUB_TOKEN` is scoped to repository contents write only for the research workflow; CI is read-only.
-- Protect `main` with required CI checks before accepting code changes. Do not enable unrestricted bot merge.
-
-## Phase A acceptance checklist
-
-- [ ] Create a public GitHub repository and upload the unchanged Stage 9 source plus this intelligence layer.
-- [ ] Confirm `BusVenture CI` passes on GitHub. Existing Stage 9 report says runtime tests were not previously run; this cloud run is the first baseline verification.
-- [ ] Add the two optional API secrets in Settings → Secrets and variables → Actions.
-- [ ] Run `BusVenture Weekly R&D` manually once; verify a report is committed to `docs/research/`.
-- [ ] Confirm report workflow cannot change `app/`, `tests/`, requirements, database or deployment files.
-- [ ] Enable branch protection / ruleset requiring CI before merging changes to `main`.
-
-## Phase B — Autonomous coding (review required)
-
-The OpenRouter coding agent is defined in `scripts/coding_agent.py`, scheduled by `.github/workflows/autonomous-development.yml`, and documented in `docs/intelligence/AUTONOMOUS_CODING_AGENT.md`.
-
-- Selects one bounded Stage 6–12 task per run.
-- Edits only `app/`, `tests/` and `docs/`; no workflow, script, dependency, configuration, migration, secret or deployment edits.
-- Runs compilation and the full pytest suite; stops if it cannot produce a passing, bounded patch.
-- Pushes a separate `ai/weekly-*` branch and opens a pull request.
-- Pauses if any pull request is already open.
-- Uses OpenRouter free-model routing only. There is no paid or Gemini fallback for coding.
-- Has no merge or deployment capability. The owner reviews and merges every PR manually.
-
-This is a bounded code-writing agent, not a guarantee of correctness. Require CI and human review; do not enable auto-merge. The coding workflow needs the `OPENROUTER_API_KEY` Actions secret and the workflow-scoped `GITHUB_TOKEN` permissions. Free model capacity and GitHub Actions usage remain subject to changing provider limits.
-
-Do not connect runtime hosting or production integrations in this phase. The existing demo application remains non-production until its security, migration, backup, concurrency and deployment checks are completed.
+## Activation requirements
+1. Configure OPENROUTER_API_KEY in GitHub Actions only when ready; no API key is currently assumed to exist.
+2. Allow GitHub Actions to create pull requests.
+3. Enable main branch rules requiring CI and human approval, with no bot bypass.
+4. Resolve existing code PRs before scheduled coding can proceed.
