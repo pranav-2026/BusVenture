@@ -1,8 +1,9 @@
 name: BusVenture Autonomous Development
 
 on:
+  # CHANGE THIS CRON to change the coding agent schedule (UTC; see docs/intelligence/SCHEDULES.md).
   schedule:
-    - cron: '30 3 * * 0'
+    - cron: '30 3 * * 0' # Sunday 09:00 India time
   workflow_dispatch:
 
 concurrency:
@@ -81,7 +82,7 @@ jobs:
               raise SystemExit("Binary or symlink patches are not allowed")
           paths = set()
           for line in text.splitlines():
-              if line.startswith("+++ b/") or line.startswith("--- a/"):
+              if line.startswith(("+++ b/", "--- a/")):
                   value = line[6:]
                   if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
                       raise SystemExit("Control characters in patch path")
@@ -104,7 +105,12 @@ jobs:
           subprocess.run(["git", "apply", str(patch)], check=True)
           subprocess.run(["git", "diff", "--check"], check=True)
           stat = subprocess.check_output(["git", "diff", "--numstat"], text=True)
-          changed = sum(int(x) + int(y) for x, y, *_ in (line.split("\t") for line in stat.splitlines()) if x.isdigit() and y.isdigit())
+          changed = 0
+          for row in stat.splitlines():
+              added, removed, *_ = row.split("\t")
+              if not added.isdigit() or not removed.isdigit():
+                  raise SystemExit("Binary or non-text changes are not allowed")
+              changed += int(added) + int(removed)
           if changed > 800:
               raise SystemExit("Patch exceeds 800 changed lines")
           print("Patch path/size checks passed:", *sorted(paths), sep="\n- ")
@@ -147,8 +153,15 @@ jobs:
           repo = os.environ["GITHUB_REPOSITORY"]
           token = os.environ["GITHUB_TOKEN"]
           patch = pathlib.Path(os.environ["PATCH_FILE"])
-          task = json.loads(pathlib.Path(os.environ["TASK_FILE"]).read_text())
+          task_path = pathlib.Path(os.environ["TASK_FILE"])
+          if not task_path.is_file() or task_path.stat().st_size > 20_000:
+              raise SystemExit("Task metadata is missing or too large")
+          task = json.loads(task_path.read_text(encoding="utf-8"))
+          if not isinstance(task, dict):
+              raise SystemExit("Task metadata must be a JSON object")
           raw = patch.read_bytes()
+          if not raw or len(raw) > 2_000_000:
+              raise SystemExit("Publisher rejected empty or oversized patch")
           text = raw.decode("utf-8")
           if "GIT binary patch" in text or "Binary files " in text or "new file mode 120000" in text or "old mode 120000" in text:
               raise SystemExit("Binary or symlink patches are not allowed")
@@ -156,25 +169,22 @@ jobs:
           for line in text.splitlines():
               if line.startswith(("+++ b/", "--- a/")):
                   value = line[6:]
+                  if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+                      raise SystemExit("Control characters in patch path")
                   if value != "/dev/null":
-                      if value != "/dev/null":
                       paths.add(value)
           allowed = ("app/", "tests/", "docs/")
           denied = ("app/instance/", "app/migrations/", "app/config.py", "app/settings.py",
                     "app/extensions.py", "app/secrets/", "app/uploads/", "app/static/uploads/",
                     "tests/conftest.py", "tests/fixtures/", "docs/research/", "docs/intelligence/")
+          suffixes = (".py", ".html", ".css", ".js", ".md", ".txt")
+          if not paths or len(paths) > 12:
+              raise SystemExit("Publisher rejected patch file count")
           for name in paths:
               p = pathlib.PurePosixPath(name)
               if (not name.startswith(allowed) or name.startswith(denied) or p.is_absolute() or
-                  ".." in p.parts or "\\" in name or p.suffix.lower() not in
-                  (".py", ".html", ".css", ".js", ".md", ".txt")):
+                  ".." in p.parts or "\\" in name or p.suffix.lower() not in suffixes):
                   raise SystemExit("Publisher rejected protected path: " + name)
-          if not paths or len(paths) > 12 or len(raw) > 2_000_000:
-              raise SystemExit("Publisher rejected patch size")
-          stat = subprocess.run(["git", "apply", "--stat", str(patch)], check=True, text=True, capture_output=True).stdout
-          changed_lines = sum(int(match.group(1)) + int(match.group(2)) for line in stat.splitlines() if (match := re.search(r"(\\d+) insertions?\\(\\+\\), (\\d+) deletions?\\(-\\)", line)))
-          if changed_lines > 800:
-              raise SystemExit("Publisher rejected patch line count")
           patterns = [r"sk-or-v1-[A-Za-z0-9]{20,}", r"AIza[0-9A-Za-z_-]{30,}",
                       r"gh[pousr]_[A-Za-z0-9_]{20,}", r"AKIA[0-9A-Z]{16}",
                       r"-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----"]
@@ -187,17 +197,20 @@ jobs:
           changed_lines = 0
           for row in numstat.splitlines():
               added, removed, *_ = row.split("\t")
-              if added.isdigit() and removed.isdigit():
-                  changed_lines += int(added) + int(removed)
-              else:
+              if not added.isdigit() or not removed.isdigit():
                   raise SystemExit("Publisher rejects binary or non-text changes")
+              changed_lines += int(added) + int(removed)
           if changed_lines > 800:
               raise SystemExit("Publisher rejected patch line count")
           subprocess.run(["git", "add", "--", *sorted(paths)], check=True)
-          if not subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode:
+          if subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode == 0:
               raise SystemExit("No staged changes")
-          title = str(task.get("title", "BusVenture improvement"))[:90]
-          summary = str(task.get("summary", "Automated change; review the complete diff."))[:3500]
+          title = task.get("title", "BusVenture improvement")
+          summary = task.get("summary", "Automated change; review the complete diff.")
+          if not isinstance(title, str) or not isinstance(summary, str):
+              raise SystemExit("Task title and summary must be text")
+          title = title.strip()[:90] or "BusVenture improvement"
+          summary = summary.strip()[:3500]
           branch = "ai/weekly-" + os.environ["RUN_ID"]
           subprocess.run(["git", "config", "user.name", "github-actions[bot]"], check=True)
           subprocess.run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], check=True)
