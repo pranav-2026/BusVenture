@@ -1,8 +1,9 @@
 name: BusVenture Weekly R&D
 
 on:
+  # CHANGE THIS CRON to change the research agent schedule (UTC; see docs/intelligence/SCHEDULES.md).
   schedule:
-    - cron: '30 2 * * 0'
+    - cron: '30 2 * * 0' # Sunday 08:00 India time
   workflow_dispatch:
 
 permissions:
@@ -30,7 +31,6 @@ jobs:
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           OPENROUTER_MODEL: openrouter/free
-          GEMINI_MODEL: gemini-2.5-flash
         run: python scripts/research_agent.py
       - name: Open a review PR for the research report
         uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676
