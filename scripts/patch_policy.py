@@ -154,6 +154,22 @@ def validate_worktree(paths: list[str]):
         if removed or sorted(added)!=sorted(["from .features.landing import features","    app.register_blueprint(features)"]):
             raise ValueError("app/__init__.py may only add the approved public-feature import and registration.")
 
+def changed_paths_from_status(output: str) -> list[str]:
+    """Return all changed paths, including untracked and intent-to-add files."""
+    paths=[]
+    for line in output.splitlines():
+        if len(line)<4 or line[2] != " ":
+            raise ValueError("Unexpected Git status while checking applied patch.")
+        state=line[:2]
+        if state not in (" M"," A","??"):
+            raise ValueError("Unexpected staged, renamed or conflicted file while checking applied patch.")
+        name=line[3:]
+        if not name or name.startswith('"') or " -> " in name:
+            raise ValueError("Ambiguous path in Git status while checking applied patch.")
+        paths.append(name)
+    return sorted(paths)
+
+
 def validate_and_apply(patch_file: str) -> list[str]:
     path=Path(patch_file)
     raw=path.read_bytes()
@@ -172,9 +188,9 @@ def validate_and_apply(patch_file: str) -> list[str]:
         if not a.isdigit() or not d.isdigit(): raise ValueError("Binary changes are prohibited.")
         count+=int(a)+int(d)
     if count>MAX_CHANGED_LINES: raise ValueError("Patch exceeds 800 changed lines.")
-    actual=subprocess.check_output(["git","diff","--name-only"],text=True).splitlines()
-    untracked=subprocess.check_output(["git","ls-files","--others","--exclude-standard"],text=True).splitlines()
-    if sorted(set(actual)|set(untracked))!=sorted(changes): raise ValueError("Patch headers do not match applied changes.")
+    status=subprocess.check_output(["git","status","--porcelain=v1","--untracked-files=all"],text=True)
+    if changed_paths_from_status(status)!=sorted(changes):
+        raise ValueError("Patch headers do not match applied changes.")
     validate_worktree(sorted(changes))
     return sorted(changes)
 
