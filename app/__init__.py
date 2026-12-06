@@ -30,6 +30,10 @@ def create_app(config_class=Config):
     app.register_blueprint(stage8)
     app.register_blueprint(admin_pro)
 
+    @app.route('/privacy-policy')
+    def privacy_policy():
+        return render_template('privacy_policy.html')
+
     @app.context_processor
     def inject_platform_settings():
         from .models import PlatformSetting
