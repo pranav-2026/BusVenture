@@ -8,14 +8,15 @@ class User(UserMixin, db.Model):
     name = db.Column(db.String(100), nullable=False)
     email = db.Column(db.String(160), unique=True, nullable=False, index=True)
     phone = db.Column(db.String(25), default='')
-    password_hash = db.Column(db.String(255), nullable=False)
+    password_hash = db.Column(db.String(255), nullable=True)
+    supabase_uid = db.Column(db.String(36), unique=True, nullable=True, index=True)
     role = db.Column(db.String(20), default='passenger', nullable=False, index=True)
     status = db.Column(db.String(20), default='active', nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     loyalty_points = db.Column(db.Integer, default=0)
     preferences = db.Column(db.Text, default='')
     def set_password(self, password): self.password_hash = generate_password_hash(password)
-    def check_password(self, password): return check_password_hash(self.password_hash, password)
+    def check_password(self, password): return bool(self.password_hash) and check_password_hash(self.password_hash, password)
 
 class Bus(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -411,3 +412,15 @@ class PlatformSetting(db.Model):
     value = db.Column(db.Text, nullable=False, default='')
     updated_by = db.Column(db.Integer, db.ForeignKey('user.id'))
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class TicketEmailDelivery(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    booking_id = db.Column(db.Integer, db.ForeignKey('booking.id'), nullable=False, unique=True, index=True)
+    status = db.Column(db.String(24), nullable=False, default='pending', index=True)
+    attempts = db.Column(db.Integer, nullable=False, default=0)
+    message_id = db.Column(db.String(255), default='')
+    last_error = db.Column(db.String(500), default='')
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    sent_at = db.Column(db.DateTime)
+    booking = db.relationship('Booking', backref=db.backref('ticket_email_delivery', uselist=False))
