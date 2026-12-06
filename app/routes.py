@@ -270,7 +270,7 @@ def send_otp():
         abort(404)
     email = request.form.get('email', '').strip().lower()
     intent = request.form.get('intent', 'login')
-    if not re.fullmatch(r'[^@\s]+@[^@\s]+\\.[^@\s]+', email) or intent not in ('login', 'register'):
+    if not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email) or intent not in ('login', 'register'):
         flash('Enter a valid email address.', 'danger')
         return redirect(url_for('auth.register' if intent == 'register' else 'auth.login'))
     profile = {}
