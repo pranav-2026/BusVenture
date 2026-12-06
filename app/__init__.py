@@ -101,7 +101,7 @@ def create_app(config_class=Config):
             existing = {column['name'] for column in inspector.get_columns(table)}
             for name, definition in columns.items():
                 if name not in existing:
-                        table_name = '"user"' if table == 'user' else table
+                    table_name = '"user"' if table == 'user' else table
                     db.session.execute(text(f'ALTER TABLE {table_name} ADD COLUMN {name} {definition}'))
 
         # Older SQLite databases may predate the SeatHold table-level unique
