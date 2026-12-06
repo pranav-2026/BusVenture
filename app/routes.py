@@ -270,7 +270,7 @@ def send_otp():
         abort(404)
     email = request.form.get('email', '').strip().lower()
     intent = request.form.get('intent', 'login')
-    if not re.fullmatch(r'[^@\\s]+@[^@\\s]+\\.[^@\\s]+', email) or intent not in ('login', 'register'):
+    if not re.fullmatch(r'[^@\s]+@[^@\s]+\\.[^@\s]+', email) or intent not in ('login', 'register'):
         flash('Enter a valid email address.', 'danger')
         return redirect(url_for('auth.register' if intent == 'register' else 'auth.login'))
     profile = {}
@@ -312,7 +312,7 @@ def verify_otp():
     pending = session.get('otp_pending') or {}
     email = pending.get('email', '')
     token = request.form.get('token', '').strip()
-    if not email or not re.fullmatch(r'\\d{6}', token):
+    if not email or not re.fullmatch(r'\d{6}', token):
         flash('Enter the six-digit code from your email.', 'danger')
         return redirect(url_for('auth.login'))
     try:
