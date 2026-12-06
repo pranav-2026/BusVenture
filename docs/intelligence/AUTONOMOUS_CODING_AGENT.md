@@ -1,66 +1,47 @@
-# BusVenture OpenRouter Autonomous Coding Agent
+# BusVenture autonomous coding agent
 
-## Operating mode
+## Purpose and schedule
+The coding agent autonomously selects and implements one bounded improvement per run. It runs on GitHub-hosted runners every Sunday at 09:00 India time (03:30 UTC), with manual dispatch available. It reads the roadmap, current application code, tests, latest research digest and the product benchmark guide.
 
-The coding agent is the development engine. It runs in a fresh GitHub-hosted Actions runner, reads the checked-out repository, selects one bounded task from the existing Stage 6–12 roadmap, edits permitted source/tests/docs files, runs compilation and the full pytest suite, inspects its patch, pushes a dedicated `ai/weekly-*` branch, and opens a pull request.
+It creates one draft pull request per successful run. The owner reviews the diff, checks CI and decides whether to merge. There is no auto-merge or deployment.
 
-**The agent cannot merge pull requests or deploy the application.** The owner alone reviews and merges. It is deliberately not triggered by pull-request events and never uses `pull_request_target`.
+## Product direction
+Use public bus-booking platforms such as redBus, AbhiBus and MakeMyTrip as inspiration for professional booking flows and operator tools. Build original BusVenture interfaces, wording, assets and code. Never copy proprietary source, exact page layouts, brand assets or marketing copy. Verify competitor feature claims from dated, cited public sources before relying on them.
 
-## Schedule and manual run
+Prioritize complete, useful passenger/operator workflows: clear search and filters, transparent fares, responsive seat selection, boarding/drop-off clarity, booking management, accessible ticketing, trust and support information, operator fleet/trip management, and actionable admin visibility. Do not invent unavailable live integrations.
 
-- Scheduled: Sundays at 03:30 UTC (09:00 IST).
-- Manual: Actions → BusVenture Autonomous Development → Run workflow.
-- A run exits before calling OpenRouter whenever any pull request is already open. This avoids stacking changes on top of unresolved work.
-- A run also exits without a PR if OpenRouter is unavailable, the model cannot complete a task, tests fail, the patch is too large, a protected path is touched, or a secret-like string is detected.
+## Strict AI boundaries
+The workflow has three separate jobs:
 
-## Zero-cost model policy
+1. **Generate** — OpenRouter free model only, GitHub read-only permissions. The model can read tracked project source/tests/docs and write a limited patch in its temporary workspace. It cannot push, create PRs, merge, deploy or execute tests/code. It cannot change workflows, scripts, dependencies, configuration, migrations, secrets or deployment files.
+2. **Validate** — receives the patch as an untrusted artifact on a fresh runner. No model key, GitHub write token or other secret is present. It validates paths/size, applies the patch, installs the repository's existing test dependencies, compiles and runs the full pytest suite. Generated code is executed only in this isolated, secret-free job.
+3. **Publish** — runs only after validation succeeds. It receives the already-tested patch, rechecks paths and secret patterns, applies it and opens a **draft** PR. It does not install dependencies, run tests, import or execute generated code. It is the only job with contents write and pull-requests write.
 
-Model route: `openrouter/free`, which selects an available free model. No paid model is configured as a fallback. OpenRouter free endpoints are rate-limited and may be unavailable; a run stops rather than switching to a paid model. Current limits and model availability can change. Check OpenRouter's free-model page before relying on a particular model. The selected free model must support tool/function calling; if it does not, the run stops without creating a PR.
+The publishing token technically has repository write capability because it must push a branch and open a PR. GitHub's permission model does not give this workflow a special “push but never merge” token. Therefore the hard human-only merge boundary must also be enforced in repository settings: protect main with required human approval and successful CI, disable bypass for GitHub Actions/bots, and keep auto-merge off. Never treat application-level code restrictions as a substitute for repository rules.
 
-## Permissions and safety
+## Allowed changes
+The AI may propose changes only under app/, tests/ and docs/, and only text source/documentation extensions. Explicitly protected include:
+- .github/, scripts/, dependency manifests and lockfiles;
+- app configuration/settings/extensions, instance data, uploads and migrations;
+- test fixtures and shared test configuration;
+- research and intelligence policy/agent documentation;
+- secrets, databases, deployment and production settings.
 
-The workflow grants only:
-- `contents: write` — push the agent's new branch.
-- `pull-requests: write` — open a PR.
+The workflow repeats path/size checks independently of the model's own tool policy. Maximum 12 files and 800 changed lines. No new dependencies.
 
-It does not grant Actions administration, deployments, packages, issues, or environment access. Checkout does not persist the GitHub token in repository Git configuration. The token is supplied only to the agent process for Git push and the GitHub PR API. Test subprocesses have GitHub and model credentials removed.
+## Cost and availability
+The coding model route is openrouter/free only. No paid model or Gemini fallback exists for coding. Do not add credits, auto top-up or paid billing for this automation. If a free model is unavailable, rate-limited, or cannot use tools, the run stops without a PR. GitHub Actions usage is subject to current account quotas; scheduled runs are best-effort.
 
-The agent's model tools are restricted to:
-- list tracked project source, tests and docs;
-- read tracked UTF-8 files (not environment files, databases, instance data or `.git`);
-- write files only under `app/`, `tests/` and `docs/`;
-- run Python compilation and the full pytest suite;
-- inspect the diff;
-- finish a task after a passing test run.
+## Required setup before activation
+- Add OPENROUTER_API_KEY as a GitHub Actions secret. Use a no-credit/no-auto-top-up key arrangement; do not add paid billing.
+- Ensure repository Actions allow workflows to create pull requests.
+- Set main branch rules to require CI and at least one human approval, dismiss stale approvals, require approval after the latest push, and disallow bypass by admins/bots where GitHub offers that setting.
+- Keep auto-merge disabled.
+- Resolve existing open code PRs before expecting a scheduled coding run to proceed.
 
-It cannot modify workflows, scripts, dependencies, configuration, migrations, secrets or deployment files. Patch limits: 12 files and 800 changed lines. No new dependencies. No real payments, refunds, messaging, GPS hardware, production data, deployment or external account actions.
+No local development, local model, local server, production database, live payment, real refund, GPS hardware, messaging integration, deployment or hosting setup is part of this agent.
 
-The runner is ephemeral. The agent does not have access to the owner's laptop or local files.
+## Human audit checklist
+For each draft PR, review every changed file, inspect the complete diff, confirm CI on the exact head SHA, and verify authorization/ownership, CSRF, validation, seat availability, fare calculations and booking/payment invariants. Reject unsupported competitor claims and unverified external integrations. Merge manually only when satisfied.
 
-## Required setup
-
-1. In GitHub → Settings → Secrets and variables → Actions, create `OPENROUTER_API_KEY`.
-2. Use an OpenRouter key with no purchased credits / no enabled auto top-up. Do not add billing details for this workflow. The workflow calls only free model IDs.
-3. Keep the repository's default `GITHUB_TOKEN` permissions at the narrowest setting. The workflow declares the exact job permissions needed for branch pushes and PR creation.
-4. Keep branch protection/rulesets on `main`; require CI and human review. Do not enable auto-merge or bot merge permissions.
-5. Manually dispatch once after this PR is merged and after existing open PRs are resolved.
-
-If the API key is absent, the model is rate-limited, or free models are down, no code changes are pushed. There is no Gemini or paid fallback in the coding agent.
-
-## Existing test baseline
-
-The agent always runs the full suite before creating a PR. A failing baseline prevents PR creation unless the agent can make a focused, tested correction within its permitted scope. The current repository has an open seat-hold fix PR; the agent intentionally pauses while any PR remains open.
-
-## Human review checklist
-
-Before merging any agent PR:
-- inspect every changed file and the full diff;
-- confirm CI passed on the exact PR head;
-- verify no credentials, personal data or unrelated files were added;
-- check authorization, ownership, validation, CSRF and booking/payment invariants;
-- reject speculative changes or unverified integration claims;
-- merge manually only when satisfied.
-
-## Known limitations
-
-This is a small, constrained agent, not a guarantee of correct software. Model tool calls can fail; free capacity can be exhausted; tests may not cover every regression; GitHub scheduled runs are best-effort. The agent should produce at most one task/PR per run. Review is mandatory, especially for booking, seat availability, fares, account permissions and payment-related code.
+This agent is not a correctness guarantee. Free model availability, GitHub schedules and CI are best-effort. A green test suite does not replace security and product review.
