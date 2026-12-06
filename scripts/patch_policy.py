@@ -44,34 +44,37 @@ def _clean_path(raw: str, prefix: str) -> str:
 
 
 def extract_paths(patch_text: str) -> list[str]:
-    """Parse paired unified-diff headers, including /dev/null additions/deletions."""
-    old_path = None
+    """Parse only file-header pairs immediately after each diff --git marker."""
+    lines = patch_text.splitlines()
     paths: set[str] = set()
-    for line in patch_text.splitlines():
-        if line.startswith("--- "):
-            value = line[4:].split("\t", 1)[0]
-            if value.startswith('"'):
-                raise ValueError("Quoted patch paths are not supported.")
-            if value == "/dev/null":
-                old_path = None
-            elif value.startswith("a/"):
-                old_path = _clean_path(value, "a/")
-            else:
-                raise ValueError("Unexpected old-file patch header.")
-        elif line.startswith("+++ "):
-            value = line[4:].split("\t", 1)[0]
-            if value.startswith('"'):
-                raise ValueError("Quoted patch paths are not supported.")
-            if value == "/dev/null":
-                if old_path is None:
-                    raise ValueError("Malformed deletion patch.")
-                paths.add(old_path)
-                old_path = None
-            elif value.startswith("b/"):
-                paths.add(_clean_path(value, "b/"))
-                old_path = None
-            else:
-                raise ValueError("Unexpected new-file patch header.")
+    index = 0
+    while index < len(lines):
+        if not lines[index].startswith("diff --git "):
+            index += 1
+            continue
+        if index + 2 >= len(lines):
+            raise ValueError("Incomplete unified-diff file headers.")
+        old_header, new_header = lines[index + 1], lines[index + 2]
+        if not old_header.startswith("--- ") or not new_header.startswith("+++ "):
+            raise ValueError("Malformed unified-diff file headers.")
+        old_value = old_header[4:].split("\t", 1)[0]
+        new_value = new_header[4:].split("\t", 1)[0]
+        if old_value.startswith('"') or new_value.startswith('"'):
+            raise ValueError("Quoted patch paths are not supported.")
+        if old_value == "/dev/null":
+            if not new_value.startswith("b/"):
+                raise ValueError("Malformed new-file patch.")
+            paths.add(_clean_path(new_value, "b/"))
+        elif new_value == "/dev/null":
+            if not old_value.startswith("a/"):
+                raise ValueError("Malformed deletion patch.")
+            paths.add(_clean_path(old_value, "a/"))
+        else:
+            if not old_value.startswith("a/") or not new_value.startswith("b/"):
+                raise ValueError("Unexpected unified-diff file path.")
+            paths.add(_clean_path(old_value, "a/"))
+            paths.add(_clean_path(new_value, "b/"))
+        index += 3
     if not paths or len(paths) > MAX_FILES:
         raise ValueError(f"Patch must change 1-{MAX_FILES} supported files.")
     return sorted(paths)
