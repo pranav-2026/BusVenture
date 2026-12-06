@@ -72,6 +72,12 @@ def create_app(config_class=Config):
         from sqlalchemy import inspect, text
         inspector = inspect(db.engine)
         additions = {
+            'user': {'supabase_uid': 'VARCHAR(36)'},
+            'booking': {
+                'ticket_email_status': "VARCHAR(20) NOT NULL DEFAULT 'pending'",
+                'ticket_email_sent_at': 'DATETIME',
+                'ticket_email_error': "VARCHAR(300) DEFAULT ''",
+            },
             'bus': {
                 'seat_layout': "VARCHAR(20) DEFAULT '2+2'",
                 'make': "VARCHAR(80) DEFAULT ''", 'model': "VARCHAR(80) DEFAULT ''",
@@ -95,7 +101,8 @@ def create_app(config_class=Config):
             existing = {column['name'] for column in inspector.get_columns(table)}
             for name, definition in columns.items():
                 if name not in existing:
-                    db.session.execute(text(f'ALTER TABLE {table} ADD COLUMN {name} {definition}'))
+                        table_name = '"user"' if table == 'user' else table
+                    db.session.execute(text(f'ALTER TABLE {table_name} ADD COLUMN {name} {definition}'))
 
         # Older SQLite databases may predate the SeatHold table-level unique
         # constraint. Remove expired rows and resolve any legacy duplicate rows
@@ -111,6 +118,8 @@ def create_app(config_class=Config):
                 'CREATE UNIQUE INDEX IF NOT EXISTS uq_seat_hold_trip_seat_idx '
                 'ON seat_hold (trip_id, seat_no)'
             ))
+        if 'user' in inspector.get_table_names():
+            db.session.execute(text('CREATE UNIQUE INDEX IF NOT EXISTS ix_user_supabase_uid ON "user" (supabase_uid)'))
         if 'audit_log' in inspector.get_table_names():
             db.session.execute(text('CREATE INDEX IF NOT EXISTS ix_audit_log_category_created ON audit_log (category, created_at)'))
         if 'commission_rule' in inspector.get_table_names():
