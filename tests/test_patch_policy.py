@@ -14,7 +14,7 @@ def test_allows_css_docs_and_new_feature_files():
     allowed = (
         "app/static/css/style.css", "docs/feature.md",
         "app/features/landing.py", "app/templates/features/help.html",
-        "app/static/js/features/search.js", "tests/test_ai_features_help.py",
+        "tests/test_ai_features_help.py",
     )
     for path in allowed:
         old = path if path.startswith(("app/static/css/", "docs/")) else None
