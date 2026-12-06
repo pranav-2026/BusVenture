@@ -126,7 +126,10 @@ def validate_and_apply(patch_file: str) -> list[str]:
     if changed > MAX_CHANGED_LINES:
         raise ValueError("Patch exceeds 800 changed lines.")
     actual = subprocess.check_output(["git", "diff", "--name-only"], text=True).splitlines()
-    if sorted(actual) != paths:
+    untracked = subprocess.check_output(
+        ["git", "ls-files", "--others", "--exclude-standard"], text=True
+    ).splitlines()
+    if sorted(set(actual) | set(untracked)) != paths:
         raise ValueError("Patch headers do not match the applied file changes.")
     return paths
 
