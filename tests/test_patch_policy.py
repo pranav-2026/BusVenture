@@ -103,9 +103,9 @@ def test_feature_ast_rejects_imports_methods_and_dynamic_template_context(source
 
 def test_changed_paths_from_git_status_includes_untracked_and_intent_to_add():
     status = (
-        " M app/__init__.py\\n"
-        " A app/features/landing.py\\n"
-        "?? app/templates/features/travel_info.html\\n"
+        " M app/__init__.py\n"
+        " A app/features/landing.py\n"
+        "?? app/templates/features/travel_info.html\n"
     )
     assert changed_paths_from_status(status) == [
         "app/__init__.py",
