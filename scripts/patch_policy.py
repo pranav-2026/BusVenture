@@ -31,7 +31,7 @@ def _path(raw: str, prefix: str) -> str:
     return name
 
 def allowed(path: str, status: str) -> bool:
-    if status == "deleted" or any(path.startswith(x) for x in DENIED_PREFIXES):
+    if status == "deleted" or path.startswith(("docs/research", "docs/intelligence")):
         return False
     suffix = PurePosixPath(path).suffix.lower()
     if path.startswith("app/static/css/"): return suffix == ".css"
