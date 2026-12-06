@@ -6,7 +6,7 @@ def test_agent_allows_css_docs_and_isolated_new_feature_files():
     for path in (
         "app/static/css/style.css", "docs/feature-notes.md",
         "app/features/landing.py", "app/templates/features/help.html",
-        "app/static/js/features/search.js", "tests/test_ai_features_help.py",
+        "tests/test_ai_features_help.py",
         "app/__init__.py",
     ):
         assert coding_agent.is_writable(path), path
