@@ -78,22 +78,22 @@ def test_feature_ast_accepts_only_public_read_only_template_view():
     from scripts.patch_policy import validate_feature_source
 
     validate_feature_source(
-        "from flask import Blueprint, render_template\\n"
-        "features = Blueprint('features', __name__)\\n"
-        "@features.route('/help', methods=['GET'])\\n"
-        "def help_page():\\n"
-        "    return render_template('features/help.html')\\n"
+        "from flask import Blueprint, render_template\n"
+        "features = Blueprint('features', __name__)\n"
+        "@features.route('/help', methods=['GET'])\n"
+        "def help_page():\n"
+        "    return render_template('features/help.html')\n"
     )
 
 
 @pytest.mark.parametrize("source", [
-    "import os\\nfeatures = Blueprint('features', __name__)\\n",
-    "from flask import Blueprint, render_template\\nfeatures = Blueprint('features', __name__)\\n"
-    "@features.route('/x', methods=['POST'])\\ndef page():\\n    return render_template('features/x.html')\\n",
-    "from flask import Blueprint, render_template\\nfeatures = Blueprint('features', __name__)\\n"
-    "@features.route('/x')\\ndef page():\\n    return render_template('index.html')\\n",
-    "from flask import Blueprint, render_template\\nfeatures = Blueprint('features', __name__)\\n"
-    "@features.route('/x')\\ndef page():\\n    return render_template('features/x.html', user=__import__('os'))\\n",
+    "import os\nfeatures = Blueprint('features', __name__)\n",
+    "from flask import Blueprint, render_template\nfeatures = Blueprint('features', __name__)\n"
+    "@features.route('/x', methods=['POST'])\ndef page():\n    return render_template('features/x.html')\n",
+    "from flask import Blueprint, render_template\nfeatures = Blueprint('features', __name__)\n"
+    "@features.route('/x')\ndef page():\n    return render_template('index.html')\n",
+    "from flask import Blueprint, render_template\nfeatures = Blueprint('features', __name__)\n"
+    "@features.route('/x')\ndef page():\n    return render_template('features/x.html', user=__import__('os'))\n",
 ])
 def test_feature_ast_rejects_imports_methods_and_dynamic_template_context(source):
     from scripts.patch_policy import validate_feature_source
