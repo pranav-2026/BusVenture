@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+{% block title %}Maintenance alerts · BusVenture{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><span class="eyebrow">FLEET COMPLIANCE</span><h1>Maintenance alerts</h1></div>
+  <p class="muted small">Warning period: {{ warning_period }} days before expiry. Only your own buses are shown.</p>
+</div>
+{% if not alerts %}
+  <div class="empty"><p>No buses found. Add a bus first to see maintenance alerts.</p></div>
+{% else %}
+<div class="table-wrap">
+  <table class="data-table">
+    <thead>
+      <tr><th>Bus</th><th>Insurance</th><th>Fitness</th><th>Permit</th><th>Action</th></tr>
+    </thead>
+    <tbody>
+    {% for alert in alerts %}
+      <tr>
+        <td><strong>{{ alert.bus.name }}</strong><br><span class="muted small">{{ alert.bus.number }}</span></td>
+        <td>
+          {% set insurance = alert['items'][0] %}{% if insurance.status == 'expired' %}<span class="badge expired">Expired</span>
+          {% elif insurance.status == 'soon' %}<span class="badge warning">Expires soon</span>
+          {% elif insurance.status == 'no_record' %}<span class="badge neutral">Not recorded</span>
+          {% else %}<span class="badge valid">Valid</span>{% endif %}
+        </td>
+        <td>
+          {% set fitness = alert['items'][1] %}{% if fitness.status == 'expired' %}<span class="badge expired">Expired</span>
+          {% elif fitness.status == 'soon' %}<span class="badge warning">Expires soon</span>
+          {% elif fitness.status == 'no_record' %}<span class="badge neutral">Not recorded</span>
+          {% else %}<span class="badge valid">Valid</span>{% endif %}
+        </td>
+        <td>
+          {% set permit = alert['items'][2] %}{% if permit.status == 'expired' %}<span class="badge expired">Expired</span>
+          {% elif permit.status == 'soon' %}<span class="badge warning">Expires soon</span>
+          {% elif permit.status == 'no_record' %}<span class="badge neutral">Not recorded</span>
+          {% else %}<span class="badge valid">Valid</span>{% endif %}
+        </td>
+        <td><a class="btn light" href="{{ url_for('stage8.vehicle_detail', bus_id=alert.bus.id) }}">Manage bus</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

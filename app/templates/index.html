@@ -22,7 +22,7 @@
     </div>
     <datalist id="popular-cities"><option value="Salem"><option value="Chennai"><option value="Coimbatore"><option value="Bengaluru"><option value="Madurai"><option value="Namakkal"><option value="Trichy"><option value="Erode"><option value="Tiruppur"><option value="Tirunelveli"></datalist>
     <div class="journey-inputs"><label><span>JOURNEY DATE</span><input type="date" name="date" min="{{ now_date if now_date is defined else '' }}"></label><label><span>RETURN DATE <small>OPTIONAL</small></span><input type="date" name="return_date"></label></div>
-    <button class="btn primary full search-submit">Search buses <span>→</span></button>
+    <button class="btn primary full search-submit" id="search-submit">Search buses <span>→</span></button>
     <div class="recent-searches" id="recent-searches" hidden><span>RECENT ROUTES</span><div id="recent-route-list"></div></div>
   </form>
 </section>
@@ -32,4 +32,13 @@
 {% endblock %}
 {% block scripts %}<script>
 (()=>{const form=document.getElementById('home-search');if(!form)return;const from=form.elements.from,to=form.elements.to;document.getElementById('swap-route').addEventListener('click',()=>{const v=from.value;from.value=to.value;to.value=v;});const key='bv_recent_routes_v1';let saved=[];try{saved=JSON.parse(localStorage.getItem(key)||'[]')}catch(e){};const wrap=document.getElementById('recent-searches'),list=document.getElementById('recent-route-list');if(saved.length){wrap.hidden=false;saved.slice(0,4).forEach(r=>{const b=document.createElement('button');b.type='button';b.className='recent-route';b.textContent=r.from+' → '+r.to;b.addEventListener('click',()=>{from.value=r.from;to.value=r.to;form.requestSubmit();});list.appendChild(b);});}form.addEventListener('submit',()=>{const a=from.value.trim(),b=to.value.trim();if(!a||!b)return;const next=[{from:a,to:b},...saved.filter(x=>x.from!==a||x.to!==b)].slice(0,5);try{localStorage.setItem(key,JSON.stringify(next));}catch(e){}});})();
+  const submitBtn=document.getElementById('search-submit');
+  form.addEventListener('submit',()=>{
+    const fromVal=from.value.trim(),toVal=to.value.trim();
+    if(!fromVal||!toVal)return;
+    form.classList.add('search-loading');
+    submitBtn.setAttribute('aria-busy','true');
+    submitBtn.setAttribute('aria-label','Searching buses…');
+  });
+});
 </script>{% endblock %}

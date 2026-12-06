@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% block title %}Find your booking · BusVenture{% endblock %}
+{% block content %}
+<section class="form-card narrow">
+  <span class="eyebrow">FIND YOUR JOURNEY</span>
+  <h1>Booking reference lookup</h1>
+  <p class="muted small">Enter your booking reference and the phone number on the booking to view your journey details.</p>
+  {% if error %}
+    <div class="flash danger">{{ error }}</div>
+  {% endif %}
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label><span>Booking reference</span><input name="reference" placeholder="e.g. BV1234567890" required></label>
+    <label><span>Phone number</span><input name="phone" type="tel" placeholder="e.g. 9876543210" required></label>
+    <button class="btn primary full" type="submit">Find my booking</button>
+  </form>
+  {% if booking %}
+    <section class="detail-card" style="margin-top:25px;">
+      <h2>Booking {{ booking.reference }}</h2>
+      <p><span>Status</span><strong>{{ booking.status|title }}</strong></p>
+      <p><span>Route</span><strong>{{ booking.trip.route.source }} &rarr; {{ booking.trip.route.destination }}</strong></p>
+      <p><span>Journey date</span><strong>{{ booking.trip.departure.strftime('%d %b %Y') }}</strong></p>
+      <p><span>Departure</span><strong>{{ booking.trip.departure.strftime('%I:%M %p') }}</strong></p>
+      <p><span>Arrival</span><strong>{{ booking.trip.arrival.strftime('%I:%M %p') }}</strong></p>
+      <p><span>Seats</span><strong>{{ booking.seats }}{% if booking.return_trip %} &bull; Return: {{ booking.return_seats }}{% endif %}</strong></p>
+      <p><span>Bus</span><strong>{{ booking.trip.bus.name }} ({{ booking.trip.bus.number }})</strong></p>
+      <p><span>Total</span><strong>\u20B9{{ '%.2f'|format(booking.total) }}</strong></p>
+      <p class="muted small">Only limited booking information is shown. No contact or payment details are exposed here.</p>
+      <a class="btn light" href="{{ url_for('main.booking_lookup') }}">Look up another booking</a>
+    </section>
+  {% endif %}
+</section>
+{% endblock %}

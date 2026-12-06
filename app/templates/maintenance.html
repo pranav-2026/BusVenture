@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+{% block title %}Under maintenance · BusVenture{% endblock %}
+{% block content %}
+<section class="empty">
+  <div class="empty-code">&#9888;</div>
+  <h1>We're temporarily offline for maintenance</h1>
+  <p>BusVenture is briefly unavailable while we make improvements. We'll be back soon.</p>
+  {% if current_user.is_authenticated and current_user.role == 'admin' %}
+    <p class="muted small">You are signed in as an administrator. <a href="{{ url_for('admin_pro.settings') }}">Open platform settings</a> to turn off maintenance mode.</p>
+  {% else %}
+    <a class="btn primary" href="{{ url_for('main.index') }}">Try again later</a>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,41 @@
+{% extends 'base.html' %}
+{% block title %}Bus utilisation report · BusVenture{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><span class="eyebrow">FLEET PERFORMANCE</span><h1>Bus utilisation report</h1></div>
+  <p class="muted small">Date range: {{ start_date.strftime('%d %b %Y') }} to {{ end_date.strftime('%d %b %Y') }}. Occupancy is based on booked seats vs total capacity. This is operational information, not certified financial reporting.</p>
+  <form class="filter-bar" method="get" style="margin-top:15px;">
+    <label>From <input type="date" name="start_date" value="{{ start_date.strftime('%Y-%m-%d') }}"></label>
+    <label>To <input type="date" name="end_date" value="{{ end_date.strftime('%Y-%m-%d') }}"></label>
+    <button class="btn primary" type="submit">Update</button>
+    <a class="btn light" href="{{ url_for('stage8.utilisation_report') }}">Reset</a>
+  </form>
+</div>
+{% if not report %}
+  <div class="empty"><p>No buses found for this operator.</p></div>
+{% else %}
+<div class="table-wrap">
+  <table class="data-table">
+    <thead>
+      <tr><th>Bus</th><th>Trips</th><th>Capacity</th><th>Booked</th><th>Available</th><th>Occupancy</th></tr>
+    </thead>
+    <tbody>
+    {% for row in report %}
+      <tr>
+        <td><strong>{{ row.bus.name }}</strong><br><span class="muted small">{{ row.bus.number }} &middot; {{ row.bus.seats }} seats</span></td>
+        <td>{{ row.trips }}</td>
+        <td>{{ row.total_capacity }}</td>
+        <td>{{ row.total_booked }}</td>
+        <td>{{ row.available }}</td>
+        <td>
+          <span class="badge {% if row.occupancy_pct >= 70 %}valid{% elif row.occupancy_pct >= 40 %}warning{% else %}neutral{% endif %}">
+            {{ '%.1f'|format(row.occupancy_pct) }}%
+          </span>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}
