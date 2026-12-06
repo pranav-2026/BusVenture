@@ -180,6 +180,16 @@ jobs:
           subprocess.run(["git", "apply", "--check", str(patch)], check=True)
           subprocess.run(["git", "apply", str(patch)], check=True)
           subprocess.run(["git", "diff", "--check"], check=True)
+          numstat = subprocess.check_output(["git", "diff", "--numstat"], text=True)
+          changed_lines = 0
+          for row in numstat.splitlines():
+              added, removed, *_ = row.split("\t")
+              if added.isdigit() and removed.isdigit():
+                  changed_lines += int(added) + int(removed)
+              else:
+                  raise SystemExit("Publisher rejects binary or non-text changes")
+          if changed_lines > 800:
+              raise SystemExit("Publisher rejected patch line count")
           subprocess.run(["git", "add", "--", *sorted(paths)], check=True)
           if not subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode:
               raise SystemExit("No staged changes")
