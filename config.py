@@ -6,7 +6,7 @@ BASE_DIR = Path(__file__).resolve().parent
 
 class Config:
     SECRET_KEY = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
-    if os.environ.get('FLASK_ENV', '').lower() == 'production' and not os.environ.get('SECRET_KEY'):
+    if (os.environ.get('FLASK_ENV', '').lower() == 'production' or os.environ.get('AUTH_MODE', '').lower() == 'supabase_otp') and not os.environ.get('SECRET_KEY'):
         raise RuntimeError('Set a strong SECRET_KEY environment variable before production startup.')
     _database_url = os.environ.get('DATABASE_URL', f"sqlite:///{BASE_DIR / 'instance' / 'busventure.db'}")
     if _database_url.startswith('postgres://'):
