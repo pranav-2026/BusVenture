@@ -116,6 +116,8 @@ def create_app(config_class=Config):
             db.session.execute(text('CREATE INDEX IF NOT EXISTS ix_audit_log_category_created ON audit_log (category, created_at)'))
         if 'commission_rule' in inspector.get_table_names():
             db.session.execute(text('CREATE INDEX IF NOT EXISTS ix_commission_rule_operator_route_active ON commission_rule (operator_id, route_id, active)'))
+        if 'user' in inspector.get_table_names():
+            db.session.execute(text('CREATE UNIQUE INDEX IF NOT EXISTS ix_user_supabase_uid ON "user" (supabase_uid)'))
         if db.engine.dialect.name == 'postgresql' and 'user' in inspector.get_table_names():
             db.session.execute(text('ALTER TABLE "user" ALTER COLUMN password_hash DROP NOT NULL'))
         db.session.commit()
