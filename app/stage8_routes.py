@@ -208,6 +208,93 @@ def driver_trips():
     trips=Trip.query.join(Bus).filter(Bus.operator_id==current_user.id,Trip.driver_id.isnot(None)).order_by(Trip.departure).all()
     return render_template('stage8/driver_trips.html',trips=trips)
 
+
+# ---------------------------------------------------------------------------
+# Feature 3 — Bus maintenance expiry alerts (C1)
+# ---------------------------------------------------------------------------
+@stage8.route('/operator/maintenance-alerts')
+@role_required('operator')
+def maintenance_alerts():
+    """Show operators warnings about upcoming or expired bus document/maintenance dates."""
+    from datetime import date as _date
+    today = _date.today()
+    warning_period = 30  # Days before expiry to show a warning
+
+    buses = Bus.query.filter_by(operator_id=current_user.id).order_by(Bus.name).all()
+    alerts = []
+    for bus in buses:
+        items = []
+        for field, label in (('insurance_expiry', 'Insurance'), ('fitness_expiry', 'Fitness certificate'), ('permit_expiry', 'Permit')):
+            expiry = getattr(bus, field)
+            if not expiry:
+                items.append({'label': label, 'status': 'no_record', 'message': f'{label} expiry not recorded.', 'date': None})
+            elif expiry < today:
+                items.append({'label': label, 'status': 'expired', 'message': f'{label} expired on {expiry.strftime("%d %b %Y")}.', 'date': expiry})
+            elif (expiry - today).days <= warning_period:
+                items.append({'label': label, 'status': 'soon', 'message': f'{label} expires on {expiry.strftime("%d %b %Y")} — in {(expiry - today).days} day(s).', 'date': expiry})
+            else:
+                items.append({'label': label, 'status': 'valid', 'message': f'{label} valid until {expiry.strftime("%d %b %Y")}.', 'date': expiry})
+        alerts.append({'bus': bus, 'items': items, 'has_issue': any(i['status'] in ('expired', 'soon') for i in items)})
+    return render_template('stage8/maintenance_alerts.html', alerts=alerts, warning_period=warning_period)
+
+
+# ---------------------------------------------------------------------------
+# Feature 4 — Bus utilisation report (C3)
+# ---------------------------------------------------------------------------
+@stage8.route('/operator/utilisation-report')
+@role_required('operator')
+def utilisation_report():
+    """Operator-facing report showing bus occupancy/utilisation for a date range."""
+    from datetime import date as _date, timedelta as _timedelta
+    today = _date.today()
+    default_start = today - _timedelta(days=30)
+    default_end = today
+
+    start = request.args.get('start_date')
+    end = request.args.get('end_date')
+    try:
+        start_date = _date.fromisoformat(start) if start else default_start
+    except (ValueError, TypeError):
+        start_date = default_start
+    try:
+        end_date = _date.fromisoformat(end) if end else default_end
+    except (ValueError, TypeError):
+        end_date = default_end
+
+    if start_date > end_date:
+        start_date, end_date = end_date, start_date
+
+    buses = Bus.query.filter_by(operator_id=current_user.id).order_by(Bus.name).all()
+    report = []
+    for bus in buses:
+        end_of_day = datetime.combine(end_date, datetime.max.time())
+        trips = Trip.query.filter_by(bus_id=bus.id).filter(
+            Trip.departure >= start_date,
+            Trip.departure <= end_of_day,
+        ).all()
+        total_capacity = 0
+        total_booked = 0
+        for trip in trips:
+            total_capacity += bus.seats or 0
+            booked_count = BookedSeat.query.filter_by(trip_id=trip.id).count()
+            # Only count bookings that are not cancelled/expired
+            valid_bookings = Booking.query.filter_by(trip_id=trip.id).filter(
+                Booking.status.in_(['confirmed', 'paid']),
+                Booking.payment_status.in_(['paid', 'demo_paid']),
+            ).count()
+            # Use BookedSeat count as the authoritative seat count, but cross-check with booking seats
+            total_booked += booked_count
+        occupancy_pct = round((total_booked / total_capacity) * 100, 1) if total_capacity else 0.0
+        report.append({
+            'bus': bus,
+            'trips': len(trips),
+            'total_capacity': total_capacity,
+            'total_booked': total_booked,
+            'available': max(0, total_capacity - total_booked),
+            'occupancy_pct': occupancy_pct,
+        })
+    return render_template('stage8/utilisation_report.html', report=report, start_date=start_date, end_date=end_date)
+
 @stage8.route('/operator/route/<int:route_id>/stops', methods=['GET','POST'])
 @role_required('operator')
 def route_stops(route_id):

@@ -1,0 +1,49 @@
+{% extends 'base.html' %}
+{% block title %}Help & FAQ · BusVenture{% endblock %}
+{% block content %}
+<section class="form-card narrow">
+  <span class="eyebrow">HELP CENTRE</span>
+  <h1>Frequently asked questions</h1>
+  <p class="muted small">BusVenture is a demonstration platform. Payments and refunds are simulated &mdash; no real money is transferred.</p>
+
+  <details>
+    <summary>How do I search for buses?</summary>
+    <p>Enter your departure city, destination city, and journey date on the homepage or search page. Choose a trip from the results, then select your seats.</p>
+  </details>
+
+  <details>
+    <summary>How do I book a ticket?</summary>
+    <p>Select seats on the seat map, then hold them for 8 minutes. Complete the demo checkout to confirm your booking. You will receive a booking reference.</p>
+  </details>
+
+  <details>
+    <summary>How do I find my booking reference / PNR?</summary>
+    <p>Your booking reference is shown on the booking confirmation page and in your account under "Your bookings". You can also use the <a href="{{ url_for('main.booking_lookup') }}">booking reference lookup</a> page with your reference and phone number.</p>
+  </details>
+
+  <details>
+    <summary>How do I check my journey details?</summary>
+    <p>Go to "My account" &rarr; "Your bookings" and click "View details" on any booking. You will see the route, date, seats, fare, and status.</p>
+  </details>
+
+  <details>
+    <summary>How do I print my ticket?</summary>
+    <p>Open your booking details and use your browser's print option (Ctrl+P or Cmd+P). The ticket is formatted to print cleanly without navigation or buttons.</p>
+  </details>
+
+  <details>
+    <summary>How do I use a coupon?</summary>
+    <p>Enter a valid coupon code at checkout. New passengers may have the WELCOME10 coupon applied automatically for their first eligible booking. Coupons cannot be combined unless stated.</p>
+  </details>
+
+  <details>
+    <summary>Is this a real payment system?</summary>
+    <p>No. All payments on BusVenture are simulated for demonstration purposes. No real money is transferred and no refunds are processed through a payment gateway.</p>
+  </details>
+
+  <details>
+    <summary>Who do I contact for help?</summary>
+    <p>BusVenture is a learning/demonstration project, not a live commercial service. There is no customer support team, phone line, or email address. If you found an issue, please contact the repository owner through the project's public channels.</p>
+  </details>
+</section>
+{% endblock %}

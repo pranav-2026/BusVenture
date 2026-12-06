@@ -147,6 +147,71 @@ def owned_trip_or_404(trip_id):
     if not trip or trip.bus.operator_id != current_user.id: abort(404)
     return trip
 
+
+# ---------------------------------------------------------------------------
+# Maintenance mode enforcement
+# ---------------------------------------------------------------------------
+@main.before_app_request
+def _maintenance_mode_check():
+    """When maintenance_mode=on, block public access except auth/admin/static."""
+    if request.endpoint == 'static':
+        return None
+    if request.endpoint and request.endpoint.startswith(('auth.', 'admin.', 'admin_pro.')):
+        return None
+    if request.endpoint == 'main.maintenance_page':
+        return None
+    try:
+        maintenance = PlatformSetting.query.filter_by(key='maintenance_mode', value='on').first()
+    except Exception:
+        maintenance = None
+    if maintenance:
+        if current_user.is_authenticated and current_user.role == 'admin' and current_user.status == 'active':
+            return None
+        return redirect(url_for('main.maintenance_page'))
+
+
+@main.route('/maintenance')
+def maintenance_page():
+    """Public maintenance page shown when the platform is under maintenance."""
+    return render_template('maintenance.html')
+
+
+# ---------------------------------------------------------------------------
+# Public journey reference / PNR lookup (Feature 2)
+# ---------------------------------------------------------------------------
+@main.route('/booking/lookup', methods=['GET', 'POST'])
+def booking_lookup():
+    """Public page to look up a journey by booking reference and phone number."""
+    booking = None
+    error = None
+    attempts = session.get('lookup_attempts', 0)
+    if attempts >= 10:
+        error = 'Too many lookup attempts. Please try again later.'
+    if request.method == 'POST' and not error:
+        reference = (request.form.get('reference') or '').strip().upper()
+        phone = (request.form.get('phone') or '').strip()
+        if not reference or not phone:
+            error = 'Please enter both your booking reference and phone number.'
+        else:
+            booking = Booking.query.filter_by(reference=reference).first()
+            if booking:
+                user = db.session.get(User, booking.user_id)
+                if not user or user.phone != phone:
+                    booking = None
+                    error = 'No booking matches those details. Please check your reference and phone number.'
+                    session['lookup_attempts'] = attempts + 1
+            else:
+                error = 'No booking matches those details. Please check your reference and phone number.'
+                session['lookup_attempts'] = attempts + 1
+    return render_template('booking_lookup.html', booking=booking, error=error)
+
+
+@main.route('/faq')
+def faq():
+    """Public help centre / FAQ page."""
+    return render_template('faq.html')
+
+
 @main.route('/')
 def index():
     return render_template('index.html')
@@ -419,6 +484,15 @@ def book(trip_id):
         if not valid_seats(trip, seats) or (return_trip and not valid_seats(return_trip, return_seats)):
             flash('Choose 1 to 6 valid seats for each journey.', 'warning'); return redirect(url_for('passenger.book',trip_id=trip.id,return_trip=return_id))
         coupon_code=request.form.get('coupon','').strip().upper(); discount=0; coupon=None
+        # Auto-apply WELCOME10 for genuinely eligible first-time bookers.
+        if not coupon_code:
+            existing_booking = Booking.query.filter_by(user_id=current_user.id, status='confirmed', payment_status='paid').first()
+            if not existing_booking:
+                welcome = Coupon.query.filter_by(code='WELCOME10', active=True).first()
+                if welcome:
+                    used = CouponUse.query.filter_by(coupon_id=welcome.id, user_id=current_user.id).count()
+                    if used < welcome.per_user_limit:
+                        coupon_code = 'WELCOME10'
         seat_count=len(seats)+(len(return_seats) if return_trip else 0)
         boarding_stop_id=request.form.get('boarding_stop')
         drop_stop_id=request.form.get('drop_stop')
