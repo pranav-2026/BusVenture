@@ -50,9 +50,15 @@ def extract_file_changes(text: str) -> dict[str, str]:
         if not lines[i].startswith("diff --git "):
             i += 1
             continue
-        if i + 2 >= len(lines) or not lines[i+1].startswith("--- ") or not lines[i+2].startswith("+++ "):
+        header = i + 1
+        while header < len(lines) and not lines[header].startswith("--- "):
+            meta = lines[header]
+            if not (meta.startswith("index ") or meta in ("new file mode 100644", "old mode 100644", "new mode 100644")):
+                raise ValueError("Unexpected diff metadata.")
+            header += 1
+        if header + 1 >= len(lines) or not lines[header + 1].startswith("+++ "):
             raise ValueError("Malformed unified diff headers.")
-        old, new = lines[i+1][4:].split("\t",1)[0], lines[i+2][4:].split("\t",1)[0]
+        old, new = lines[header][4:].split("\t",1)[0], lines[header+1][4:].split("\t",1)[0]
         if old.startswith('"') or new.startswith('"'): raise ValueError("Quoted paths are not supported.")
         if old == "/dev/null":
             if not new.startswith("b/"): raise ValueError("Malformed added file.")
@@ -68,7 +74,7 @@ def extract_file_changes(text: str) -> dict[str, str]:
         if path in changes or not allowed(path,status):
             raise ValueError(f"AI change outside approved scope: {path} ({status}).")
         changes[path] = status
-        i += 3
+        i = header + 2
     if not changes or len(changes) > MAX_FILES: raise ValueError(f"Patch must change 1-{MAX_FILES} approved files.")
     return changes
 
