@@ -1,53 +1,60 @@
-"""Regression tests for the trusted patch boundary."""
+"""Regression tests for the trusted controlled-feature patch boundary."""
 import pytest
-
-from scripts.patch_policy import extract_paths, validate_patch_text
+from scripts.patch_policy import extract_file_changes, extract_paths, validate_patch_text
 
 
 def patch(old, new, body="@@ -1 +1 @@\n-old\n+new\n"):
     old_header = "--- /dev/null" if old is None else f"--- a/{old}"
     new_header = "+++ /dev/null" if new is None else f"+++ b/{new}"
-    diff_old = old or new
-    diff_new = new or old
-    return f"diff --git a/{diff_old} b/{diff_new}\n{old_header}\n{new_header}\n{body}"
+    a, b = old or new, new or old
+    return f"diff --git a/{a} b/{b}\n{old_header}\n{new_header}\n{body}"
 
 
-def test_allows_only_static_css_and_non_policy_docs():
-    assert validate_patch_text(patch("app/static/css/style.css", "app/static/css/style.css")) == [
-        "app/static/css/style.css"
-    ]
-    assert validate_patch_text(patch("docs/feature.md", "docs/feature.md")) == ["docs/feature.md"]
+def test_allows_css_docs_and_new_feature_files():
+    allowed = (
+        "app/static/css/style.css", "docs/feature.md",
+        "app/features/landing.py", "app/templates/features/help.html",
+        "app/static/js/features/search.js", "tests/test_ai_features_help.py",
+    )
+    for path in allowed:
+        old = path if path.startswith(("app/static/css/", "docs/")) else None
+        assert validate_patch_text(patch(old, path)) == [path]
+
+
+def test_allows_only_app_init_as_modified_python_file():
+    assert validate_patch_text(patch("app/__init__.py", "app/__init__.py")) == ["app/__init__.py"]
 
 
 @pytest.mark.parametrize("path", [
-    "app/routes.py", "app/models.py", "app/templates/passenger/pay.html",
-    "app/static/js/app.js", "tests/test_core.py", "docs/research/report.md",
-    "docs/intelligence/OPERATING_MODEL.md", "../outside.css", "app/static/css/../x.css",
+    "app/routes.py", "app/models.py", "app/stage8_routes.py", "app/admin_pro_routes.py",
+    "app/extensions.py", "config.py", "app/templates/passenger/pay.html",
+    "app/static/js/app.js", "tests/test_core.py", "tests/conftest.py",
+    "docs/research/report.md", "docs/intelligence/OPERATING_MODEL.md",
+    "requirements.txt", ".github/workflows/ci.yml", "../outside.css",
+    "app/static/css/../x.css", "app/templates/index.html", "tests/test_ai_features.py",
 ])
-def test_rejects_sensitive_or_unsupported_paths(path):
+def test_rejects_sensitive_or_unapproved_paths(path):
     with pytest.raises(ValueError):
         validate_patch_text(patch(path, path))
 
 
-def test_new_file_header_is_parsed_correctly():
-    assert extract_paths(patch(None, "docs/new.md", "@@ -0,0 +1 @@\n+hello\n")) == ["docs/new.md"]
+def test_rejects_deletions_and_feature_file_modifications():
+    with pytest.raises(ValueError):
+        validate_patch_text(patch("docs/old.md", None, "@@ -1 +0,0 @@\n-goodbye\n"))
+    with pytest.raises(ValueError):
+        validate_patch_text(patch("app/features/landing.py", "app/features/landing.py"))
 
 
-def test_deleted_file_header_is_parsed_correctly():
-    assert extract_paths(patch("docs/old.md", None, "@@ -1 +0,0 @@\n-goodbye\n")) == ["docs/old.md"]
+def test_new_file_header_and_change_status():
+    assert extract_file_changes(patch(None, "app/features/landing.py")) == {"app/features/landing.py": "added"}
+    assert extract_file_changes(patch("docs/feature.md", "docs/feature.md")) == {"docs/feature.md": "modified"}
 
 
 @pytest.mark.parametrize("secret", [
-    "sk-or-v1-" + "a" * 24,
-    "AIza" + "a" * 36,
-    "ghp_" + "a" * 30,
-    "github_pat_" + "a" * 30,
-    "AKIA1234567890ABCDEF",
-    "sk_live_" + "a" * 24,
-    "xoxb-" + "a" * 20,
-    "-----BEGIN PRIVATE KEY-----",
-    'api_key="supersecretvalue12345"',
-    "eyJabcdefghijk.eyJabcdefghijk.abcdefghijk",
+    "sk-or-v1-" + "a"*24, "AIza" + "a"*36, "ghp_" + "a"*30,
+    "github_pat_" + "a"*30, "AKIA1234567890ABCDEF", "sk_live_" + "a"*24,
+    "xoxb-" + "a"*20, "-----BEGIN PRIVATE KEY-----",
+    'api_key="supersecretvalue12345"', "eyJabcdefghijk.eyJabcdefghijk.abcdefghijk",
     "https://user:password123@example.com/path",
 ])
 def test_rejects_secret_like_content(secret):
@@ -55,16 +62,13 @@ def test_rejects_secret_like_content(secret):
         validate_patch_text(patch("docs/feature.md", "docs/feature.md", f"@@ -1 +1 @@\n-old\n+{secret}\n"))
 
 
-def test_rejects_quoted_ambiguous_paths():
+def test_rejects_quoted_paths():
     value = 'diff --git "a/docs/a b.md" "b/docs/a b.md"\n--- "a/docs/a b.md"\n+++ "b/docs/a b.md"\n'
     with pytest.raises(ValueError):
         extract_paths(value)
 
 
 def test_rejects_too_many_files():
-    value = "".join(
-        f"diff --git a/docs/{i}.md b/docs/{i}.md\n--- a/docs/{i}.md\n+++ b/docs/{i}.md\n"
-        for i in range(13)
-    )
+    value = "".join(f"diff --git a/docs/{i}.md b/docs/{i}.md\n--- a/docs/{i}.md\n+++ b/docs/{i}.md\n" for i in range(13))
     with pytest.raises(ValueError):
         extract_paths(value)
