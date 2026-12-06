@@ -113,7 +113,7 @@ def is_writable(raw: str) -> bool:
     if raw.startswith("app/static/css/"):
         return suffix == ".css"
     if raw.startswith("docs/"):
-        return raw.count("/") == 1 and suffix in (".md", ".txt") and is_readable(raw)
+        return raw.count("/") == 1 and not raw.startswith(("docs/research", "docs/intelligence")) and suffix in (".md", ".txt") and is_readable(raw)
     if raw == "app/__init__.py" or raw == "app/features/landing.py":
         return True
     if raw.startswith("app/templates/features/"):
