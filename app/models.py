@@ -7,6 +7,8 @@ class User(UserMixin, db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(100), nullable=False)
     email = db.Column(db.String(160), unique=True, nullable=False, index=True)
+    # Stable local integer ID remains the FK target; this maps the Supabase identity.
+    supabase_uid = db.Column(db.String(36), unique=True, nullable=True, index=True)
     phone = db.Column(db.String(25), default='')
     password_hash = db.Column(db.String(255), nullable=False)
     role = db.Column(db.String(20), default='passenger', nullable=False, index=True)
@@ -83,6 +85,9 @@ class Booking(db.Model):
     status = db.Column(db.String(20), default='confirmed', index=True)
     payment_status = db.Column(db.String(20), default='pending')
     coupon_code = db.Column(db.String(40), default='')
+    ticket_email_status = db.Column(db.String(20), default='pending', nullable=False)
+    ticket_email_sent_at = db.Column(db.DateTime, nullable=True)
+    ticket_email_error = db.Column(db.String(300), default='')
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     cancelled_at = db.Column(db.DateTime)
     user = db.relationship('User', backref='bookings')
