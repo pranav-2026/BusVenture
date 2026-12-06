@@ -287,7 +287,7 @@ def run_agent() -> None:
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": (
             "Start one small, high-value BusVenture feature task. First inspect the repository file list, README, "
-            "newest research report, PRODUCT_BENCHMARK_GUIDE.md, relevant stage reports and app/__init__.py. "
+            "newest research report, docs/intelligence/PRODUCT_BENCHMARK_GUIDE.md, relevant stage reports and app/__init__.py. "
             "Choose a useful public-facing information/discovery feature or front-end enhancement. Add a GET-only public blueprint, its own template and feature-specific JavaScript, plus additive tests. Do not touch booking, payment, refunds, authentication, authorization, admin/operator mutations, models, existing routes or protected files. "
             "Prefer a small working feature with focused regression tests over speculative integrations. Do not make a broad rewrite. "
             "Use only the provided tools. Do not run or execute code; a separate isolated job will test the patch. "
