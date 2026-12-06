@@ -1,14 +1,9 @@
-"""Fail-closed validation for untrusted AI-generated patches.
-
-This module is trusted workflow code. It validates patch headers before applying
-anything, then checks the resulting git diff for size and text-only changes.
-"""
+"""Fail-closed validation for untrusted AI-generated patches."""
 from __future__ import annotations
 
 import re
 import subprocess
-from pathlib import PurePosixPath
-from typing import Iterable
+from pathlib import Path, PurePosixPath
 
 MAX_PATCH_BYTES = 2_000_000
 MAX_FILES = 12
@@ -26,9 +21,9 @@ SECRET_PATTERNS = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
     r"(?<![A-Z0-9])(?:sk|rk)_live_[A-Za-z0-9]{16,}",
     r"xox[baprs]-[A-Za-z0-9-]{10,}",
     r"-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----",
-    r"(?i)(?:api[_-]?key|client[_-]?secret|access[_-]?token|password)\\s*[:=]\\s*['\"][^'\"\\s]{12,}['\"]",
-    r"eyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}",
-    r"https?://[^/\\s:@]+:[^/\\s@]{8,}@",
+    r"""(?:api[_-]?key|client[_-]?secret|access[_-]?token|password)\s*[:=]\s*['"][^'"\s]{12,}['"]""",
+    r"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
+    r"https?://[^/\s:@]+:[^/\s@]{8,}@",
 ))
 
 
@@ -49,12 +44,12 @@ def _clean_path(raw: str, prefix: str) -> str:
 
 
 def extract_paths(patch_text: str) -> list[str]:
-    """Read paired unified-diff file headers; reject quoted/ambiguous paths."""
+    """Parse paired unified-diff headers, including /dev/null additions/deletions."""
     old_path = None
     paths: set[str] = set()
     for line in patch_text.splitlines():
         if line.startswith("--- "):
-            value = line[4:].split("\\t", 1)[0]
+            value = line[4:].split("\t", 1)[0]
             if value.startswith('"'):
                 raise ValueError("Quoted patch paths are not supported.")
             if value == "/dev/null":
@@ -64,7 +59,7 @@ def extract_paths(patch_text: str) -> list[str]:
             else:
                 raise ValueError("Unexpected old-file patch header.")
         elif line.startswith("+++ "):
-            value = line[4:].split("\\t", 1)[0]
+            value = line[4:].split("\t", 1)[0]
             if value.startswith('"'):
                 raise ValueError("Quoted patch paths are not supported.")
             if value == "/dev/null":
@@ -73,8 +68,7 @@ def extract_paths(patch_text: str) -> list[str]:
                 paths.add(old_path)
                 old_path = None
             elif value.startswith("b/"):
-                new_path = _clean_path(value, "b/")
-                paths.add(new_path)
+                paths.add(_clean_path(value, "b/"))
                 old_path = None
             else:
                 raise ValueError("Unexpected new-file patch header.")
@@ -98,23 +92,20 @@ def validate_patch_text(patch_text: str, raw_size: int | None = None) -> list[st
 
 
 def validate_and_apply(patch_file: str) -> list[str]:
-    """Validate an artifact, apply it, and enforce resulting text/line limits."""
-    from pathlib import Path
-
     patch_path = Path(patch_file)
     raw = patch_path.read_bytes()
     try:
-        text = raw.decode("utf-8")
+        patch_text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise ValueError("Patch must be UTF-8 text.") from exc
-    paths = validate_patch_text(text, len(raw))
+    paths = validate_patch_text(patch_text, len(raw))
     subprocess.run(["git", "apply", "--check", str(patch_path)], check=True)
     subprocess.run(["git", "apply", str(patch_path)], check=True)
     subprocess.run(["git", "diff", "--check"], check=True)
     stat = subprocess.check_output(["git", "diff", "--numstat"], text=True)
     changed = 0
     for row in stat.splitlines():
-        added, removed, *_ = row.split("\\t")
+        added, removed, *_ = row.split("\t")
         if not added.isdigit() or not removed.isdigit():
             raise ValueError("Binary or non-text changes are not allowed.")
         changed += int(added) + int(removed)
