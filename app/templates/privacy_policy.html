@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Privacy Policy | BusVenture{% endblock %}
+{% block content %}
+<section class="card" style="max-width:900px;margin:2rem auto;padding:clamp(1.25rem,4vw,2.5rem)">
+  <p class="eyebrow">BUSVENTURE</p>
+  <h1>Privacy Policy</h1>
+  <p><strong>Last updated: 6 December 2026</strong></p>
+  <p>This Privacy Policy explains how BusVenture ("we", "us", or "our") handles information when you visit <a href="https://busventure.onrender.com">busventure.onrender.com</a> or use its bus search, account, and booking features.</p>
+  <h2>1. Information we may collect</h2>
+  <p>Depending on the features you use, we may collect:</p>
+  <ul>
+    <li>Your name, email address, and phone number.</li>
+    <li>Account information needed to create and secure your account. Passwords should be stored as protected password hashes, not readable text.</li>
+    <li>Journey and booking information, such as route, travel date, selected seats, passenger details you submit, booking reference, fare, and booking or payment status.</li>
+    <li>Messages or details you choose to provide when requesting support.</li>
+    <li>Basic technical information needed to operate and secure the website, such as request logs and session information.</li>
+  </ul>
+  <h2>2. How we use information</h2>
+  <p>We use information to operate BusVenture, create and manage accounts and bookings, verify email addresses, deliver booking confirmations and tickets, respond to support requests, prevent misuse, maintain security, and meet applicable legal obligations.</p>
+  <h2>3. Verification and transactional emails</h2>
+  <p>When email verification and ticket-email features are enabled, we may send one-time verification codes, booking updates, confirmations, and ticket documents to the email address associated with your account or booking. We may use an email delivery provider, including Mailjet, to deliver these service messages on our behalf. We do not use these service messages as promotional newsletters.</p>
+  <h2>4. Payments</h2>
+  <p>BusVenture's current project may show simulated payment flows or payment statuses. Do not submit payment-card PINs, banking passwords, or other financial login credentials to this website. If a real payment provider is introduced, this policy will be updated to explain the information processed for those payments before that feature is used.</p>
+  <h2>5. Service providers</h2>
+  <p>We may rely on third-party providers for website hosting, database storage, authentication, and email delivery. Depending on the features enabled and deployment configuration, these providers may include Render, Supabase, and Mailjet. They may process information only as needed to provide their services to BusVenture, subject to their own terms and privacy practices. We will update this policy if our providers or practices materially change.</p>
+  <h2>6. Sharing and sale of information</h2>
+  <p>We do not sell personal information. We do not share it with unrelated parties for their own advertising. We may disclose information to service providers described above, where required by law, or where necessary to protect users, the website, or our legal rights.</p>
+  <h2>7. Cookies and sessions</h2>
+  <p>The website may use essential cookies or session storage to keep you signed in, protect forms, and support basic website functionality. Disabling these may affect features that require an account.</p>
+  <h2>8. Retention and security</h2>
+  <p>We keep information for as long as reasonably necessary to operate accounts, manage bookings, provide support, resolve disputes, maintain security, and meet legal obligations. We use reasonable safeguards, but no internet transmission or storage system can be guaranteed to be completely secure.</p>
+  <h2>9. Your choices and privacy requests</h2>
+  <p>You may request access to or correction or deletion of personal information associated with your account, subject to applicable law and the need to retain certain booking, security, or legal records. You may also stop using the service and avoid submitting further information. To make a privacy request, contact the BusVenture website administrator using the support contact provided through the website.</p>
+  <h2>10. Children's privacy</h2>
+  <p>BusVenture is not intended to collect personal information from children without any consent or involvement required by applicable law. A parent or guardian who believes a child has provided information inappropriately may contact the website administrator.</p>
+  <h2>11. Changes to this policy</h2>
+  <p>We may update this policy when the service, its providers, or our information practices change. The latest version will be published on this page with its updated date.</p>
+  <h2>12. Contact</h2>
+  <p>For privacy questions or requests, contact the BusVenture website administrator through the support contact made available on the website.</p>
+  <p><a href="{{ url_for('main.index') }}">Return to BusVenture home</a></p>
+</section>
+{% endblock %}
