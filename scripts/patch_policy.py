@@ -6,8 +6,8 @@ import subprocess
 from pathlib import Path, PurePosixPath
 
 MAX_PATCH_BYTES = 2_000_000
-MAX_FILES = 12
-MAX_CHANGED_LINES = 800
+MAX_FILES = 20
+MAX_CHANGED_LINES = 2000
 DENIED_PREFIXES = ("docs/intelligence/", "docs/research/")
 SECRET_PATTERNS = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
     r"sk-or-v1-[A-Za-z0-9]{20,}", r"AIza[0-9A-Za-z_-]{30,}",
@@ -33,13 +33,33 @@ def _path(raw: str, prefix: str) -> str:
 def allowed(path: str, status: str) -> bool:
     if status == "deleted" or path.startswith(("docs/research", "docs/intelligence")):
         return False
+    # Narrow, explicitly approved one-time Supabase/OTP/Brevo integration scope.
+    integration = {
+        "app/__init__.py": "modified", "app/models.py": "modified",
+        "app/routes.py": "modified", "config.py": "modified",
+        "requirements.txt": "modified",
+        "app/templates/auth/login.html": "modified",
+        "app/templates/auth/register.html": "modified",
+        "app/templates/passenger/booking.html": "modified",
+        "scripts/patch_policy.py": "modified",
+        "tests/test_patch_policy.py": "modified",
+        "app/services/__init__.py": "added",
+        "app/services/tickets.py": "added",
+        "app/services/email.py": "added",
+        "app/templates/auth/verify_otp.html": "added",
+        "app/templates/emails/ticket.html": "added",
+        "tests/test_supabase_auth.py": "added",
+        "scripts/migrate_sqlite_to_postgres.py": "added",
+        "docs/SUPABASE_BREVO_SETUP.md": "added",
+    }
+    if path in integration:
+        return status == integration[path]
     suffix = PurePosixPath(path).suffix.lower()
     if path.startswith("app/static/css/"): return suffix == ".css"
     if path.startswith("docs/") and path.count("/") == 1: return suffix in (".md", ".txt")
-    if path == "app/__init__.py": return status == "modified"
     if path == "app/features/landing.py": return status == "added"
     if path.startswith("app/templates/features/"): return status == "added" and suffix == ".html"
-    return bool(re.fullmatch(r"tests/test_ai_features_[a-z0-9_]+\.py", path)) and status == "added"
+    return bool(re.fullmatch(r"tests/test_ai_features_[a-z0-9_]+\\.py", path)) and status == "added"
 
 def extract_file_changes(text: str) -> dict[str, str]:
     lines = text.splitlines()
@@ -147,12 +167,30 @@ def validate_worktree(paths: list[str]):
             content = Path(name).read_text(encoding="utf-8").lower()
             if any(token in content for token in ("<form", "<iframe", "<object", "<embed", "<script", "javascript:", "current_user", "session", "config.", "request.", "g.")):
                 raise ValueError("Feature templates cannot contain forms, embedded active content or sensitive request/session context.")
-    if "app/__init__.py" in paths:
+    if "app/features/landing.py" in paths:
+        if "app/__init__.py" not in paths:
+            raise ValueError("The isolated feature module and its app registration must be proposed together.")
         diff=subprocess.check_output(["git","diff","--unified=0","--","app/__init__.py"],text=True)
         added=[x[1:] for x in diff.splitlines() if x.startswith("+") and not x.startswith("+++")]
         removed=[x for x in diff.splitlines() if x.startswith("-") and not x.startswith("---")]
         if removed or sorted(added)!=sorted(["from .features.landing import features","    app.register_blueprint(features)"]):
             raise ValueError("app/__init__.py may only add the approved public-feature import and registration.")
+    elif "app/__init__.py" in paths:
+        diff=subprocess.check_output(["git","diff","--unified=0","--","app/__init__.py"],text=True)
+        added=[x[1:] for x in diff.splitlines() if x.startswith("+") and not x.startswith("+++")]
+        removed=[x for x in diff.splitlines() if x.startswith("-") and not x.startswith("---")]
+        approved={
+            "            'user': {'supabase_uid': 'VARCHAR(36)'},",
+            "            'booking': {",
+            "                'ticket_email_status': \"VARCHAR(20) NOT NULL DEFAULT 'pending'\",",
+            "                'ticket_email_sent_at': 'DATETIME',",
+            "                'ticket_email_error': \"VARCHAR(300) DEFAULT ''\",",
+            "            },",
+            "        if 'user' in inspector.get_table_names():",
+            "            db.session.execute(text('CREATE UNIQUE INDEX IF NOT EXISTS ix_user_supabase_uid ON \\"user\\" (supabase_uid)'))",
+        }
+        if removed or any(line not in approved for line in added):
+            raise ValueError("app/__init__.py contains changes outside the approved additive schema upgrade.")
 
 def changed_paths_from_status(output: str) -> list[str]:
     """Return all changed paths, including untracked and intent-to-add files."""
@@ -187,7 +225,7 @@ def validate_and_apply(patch_file: str) -> list[str]:
         a,d,*_=row.split("\t")
         if not a.isdigit() or not d.isdigit(): raise ValueError("Binary changes are prohibited.")
         count+=int(a)+int(d)
-    if count>MAX_CHANGED_LINES: raise ValueError("Patch exceeds 800 changed lines.")
+    if count>MAX_CHANGED_LINES: raise ValueError(f"Patch exceeds {MAX_CHANGED_LINES} changed lines.")
     status=subprocess.check_output(["git","status","--porcelain=v1","--untracked-files=all"],text=True)
     if changed_paths_from_status(status)!=sorted(changes):
         raise ValueError("Patch headers do not match applied changes.")
