@@ -21,16 +21,35 @@ def test_allows_css_docs_and_new_feature_files():
         assert validate_patch_text(patch(old, path)) == [path]
 
 
+def test_allows_only_explicit_integration_paths():
+    approved = {
+        "app/models.py": "modified", "app/routes.py": "modified",
+        "config.py": "modified", "requirements.txt": "modified",
+        "app/templates/auth/login.html": "modified",
+        "app/templates/auth/register.html": "modified",
+        "app/templates/passenger/booking.html": "modified",
+        "app/services/tickets.py": "added", "app/services/email.py": "added",
+        "app/templates/auth/verify_otp.html": "added",
+        "app/templates/emails/ticket.html": "added",
+        "tests/test_supabase_auth.py": "added",
+        "scripts/migrate_sqlite_to_postgres.py": "added",
+        "docs/SUPABASE_BREVO_SETUP.md": "added",
+    }
+    for path, status in approved.items():
+        old = path if status == "modified" else None
+        assert validate_patch_text(patch(old, path)) == [path]
+
+
 def test_allows_only_app_init_as_modified_python_file():
     assert validate_patch_text(patch("app/__init__.py", "app/__init__.py")) == ["app/__init__.py"]
 
 
 @pytest.mark.parametrize("path", [
-    "app/routes.py", "app/models.py", "app/stage8_routes.py", "app/admin_pro_routes.py",
-    "app/extensions.py", "config.py", "app/templates/passenger/pay.html",
+    "app/stage8_routes.py", "app/admin_pro_routes.py",
+    "app/extensions.py", "app/templates/passenger/pay.html",
     "app/static/js/app.js", "tests/test_core.py", "tests/conftest.py",
     "docs/research/report.md", "docs/intelligence/OPERATING_MODEL.md",
-    "requirements.txt", ".github/workflows/ci.yml", "../outside.css",
+    ".github/workflows/ci.yml", "../outside.css",
     "app/static/css/../x.css", "app/templates/index.html", "tests/test_ai_features.py",
 ])
 def test_rejects_sensitive_or_unapproved_paths(path):
