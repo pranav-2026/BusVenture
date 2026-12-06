@@ -73,11 +73,6 @@ def create_app(config_class=Config):
         inspector = inspect(db.engine)
         additions = {
             'user': {'supabase_uid': 'VARCHAR(36)'},
-            'booking': {
-                'ticket_email_status': "VARCHAR(20) NOT NULL DEFAULT 'pending'",
-                'ticket_email_sent_at': 'DATETIME',
-                'ticket_email_error': "VARCHAR(300) DEFAULT ''",
-            },
             'bus': {
                 'seat_layout': "VARCHAR(20) DEFAULT '2+2'",
                 'make': "VARCHAR(80) DEFAULT ''", 'model': "VARCHAR(80) DEFAULT ''",
@@ -95,6 +90,11 @@ def create_app(config_class=Config):
             'commission_rule': {'operator_id': 'INTEGER REFERENCES user(id)', 'route_id': 'INTEGER REFERENCES bus_route(id)'},
             'audit_log': {'category': "VARCHAR(30) NOT NULL DEFAULT 'general'", 'ip_address': "VARCHAR(64) DEFAULT ''", 'target_type': "VARCHAR(40) DEFAULT ''", 'target_id': "VARCHAR(64) DEFAULT ''", 'before_value': "TEXT DEFAULT ''", 'after_value': "TEXT DEFAULT ''"},
         }
+        additions['booking'].update({
+            'ticket_email_status': "VARCHAR(20) NOT NULL DEFAULT 'pending'",
+            'ticket_email_sent_at': 'DATETIME',
+            'ticket_email_error': "VARCHAR(300) DEFAULT ''",
+        })
         for table, columns in additions.items():
             if table not in inspector.get_table_names():
                 continue
