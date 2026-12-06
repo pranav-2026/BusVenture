@@ -101,6 +101,8 @@ def validate_and_apply(patch_file: str) -> list[str]:
     paths = validate_patch_text(patch_text, len(raw))
     subprocess.run(["git", "apply", "--check", str(patch_path)], check=True)
     subprocess.run(["git", "apply", str(patch_path)], check=True)
+    # Make newly-created files visible to git diff without staging their contents.
+    subprocess.run(["git", "add", "--intent-to-add", "--", *paths], check=True)
     subprocess.run(["git", "diff", "--check"], check=True)
     stat = subprocess.check_output(["git", "diff", "--numstat"], text=True)
     changed = 0
