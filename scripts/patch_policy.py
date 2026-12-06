@@ -115,3 +115,14 @@ def validate_and_apply(patch_file: str) -> list[str]:
     if sorted(actual) != paths:
         raise ValueError("Patch headers do not match the applied file changes.")
     return paths
+
+
+if __name__ == "__main__":
+    import sys
+
+    if len(sys.argv) != 2:
+        raise SystemExit("Usage: python -m scripts.patch_policy PATCH_FILE")
+    validated = validate_and_apply(sys.argv[1])
+    print("Validated patch paths:")
+    for item in validated:
+        print("- " + item)
