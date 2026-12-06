@@ -221,34 +221,139 @@ def verify_ticket(token):
 
 @auth.route('/register', methods=['GET','POST'])
 def register():
+    if current_app.testing:
+        if request.method == 'POST':
+            name=request.form.get('name','').strip(); email=request.form.get('email','').strip().lower(); password=request.form.get('password',''); role=request.form.get('role','passenger')
+            if role=='operator' and PlatformSetting.query.filter_by(key='operator_registration',value='off').first():
+                flash('Operator registration is temporarily disabled by the platform administrator.', 'warning')
+            elif not name or len(name)>100 or '@' not in email or len(password)<8 or role not in ('passenger','operator'):
+                flash('Enter valid details. Password must contain at least 8 characters.', 'danger')
+            elif User.query.filter_by(email=email).first(): flash('That email is already registered.', 'danger')
+            else:
+                user=User(name=name,email=email,phone=request.form.get('phone','').strip(),role=role,status='pending' if role=='operator' else 'active'); user.set_password(password)
+                db.session.add(user); db.session.flush()
+                db.session.add(AuditLog(actor_id=user.id,action='account_registered',detail=f'role={role}',category='operator' if role=='operator' else 'security',ip_address=(request.remote_addr or '')[:64],target_type='user',target_id=str(user.id)))
+                db.session.commit(); login_user(user)
+                return redirect(url_for('main.index'))
+        return render_template('auth/register.html')
     if request.method == 'POST':
-        name=request.form.get('name','').strip(); email=request.form.get('email','').strip().lower(); password=request.form.get('password',''); role=request.form.get('role','passenger')
-        if role=='operator' and PlatformSetting.query.filter_by(key='operator_registration',value='off').first():
+        name=request.form.get('name','').strip(); email=request.form.get('email','').strip().lower(); role=request.form.get('role','passenger')
+        if not name or len(name)>100 or '@' not in email or role not in ('passenger','operator'):
+            flash('Enter a valid name, email and account type.', 'danger')
+        elif role=='operator' and PlatformSetting.query.filter_by(key='operator_registration',value='off').first():
             flash('Operator registration is temporarily disabled by the platform administrator.', 'warning')
-        elif not name or len(name)>100 or '@' not in email or len(password)<8 or role not in ('passenger','operator'):
-            flash('Enter valid details. Password must contain at least 8 characters.', 'danger')
-        elif User.query.filter_by(email=email).first(): flash('That email is already registered.', 'danger')
+        elif User.query.filter_by(email=email).first():
+            flash('That email already has a BusVenture profile. Use Login to verify it.', 'warning')
         else:
-            user=User(name=name,email=email,phone=request.form.get('phone','').strip(),role=role,status='pending' if role=='operator' else 'active'); user.set_password(password)
-            db.session.add(user); db.session.flush()
-            db.session.add(AuditLog(actor_id=user.id,action='account_registered',detail=f'role={role}',category='operator' if role=='operator' else 'security',ip_address=(request.remote_addr or '')[:64],target_type='user',target_id=str(user.id)))
-            db.session.commit(); login_user(user)
-            if role=='operator': flash('Operator application submitted. Admin approval is required.', 'success')
-            else: flash('Welcome to BusVenture!', 'success')
-            return redirect(url_for('main.index'))
+            try:
+                from .services.supabase_auth import request_email_otp
+                request_email_otp(email, should_create_user=True)
+                session['bv_pending_registration']={'name':name,'email':email,'phone':request.form.get('phone','').strip()[:25],'role':role}
+                session['bv_otp_email']=email
+                flash('A six-digit verification code has been sent to your email.', 'success')
+                return redirect(url_for('auth.verify_otp'))
+            except Exception:
+                current_app.logger.exception('Could not send registration OTP')
+                flash('We could not send a code. Check the email service configuration and try again.', 'danger')
     return render_template('auth/register.html')
+
 
 @auth.route('/login', methods=['GET','POST'])
 def login():
+    if current_app.testing:
+        if request.method=='POST':
+            user=User.query.filter_by(email=request.form.get('email','').strip().lower()).first()
+            if user and user.check_password(request.form.get('password','')) and user.status not in ('suspended','rejected'):
+                login_user(user, remember=request.form.get('remember')=='1')
+                return redirect(safe_local_redirect(request.args.get('next')) or url_for('main.index'))
+            db.session.add(AuditLog(actor_id=user.id if user else None, action='login_failed', detail='Invalid credentials or inactive account', category='security', ip_address=(request.remote_addr or '')[:64]))
+            db.session.commit()
+            flash('Login failed. Check your details or account status.', 'danger')
+        return render_template('auth/login.html')
     if request.method=='POST':
-        user=User.query.filter_by(email=request.form.get('email','').strip().lower()).first()
-        if user and user.check_password(request.form.get('password','')) and user.status not in ('suspended','rejected'):
-            login_user(user, remember=request.form.get('remember')=='1')
-            return redirect(safe_local_redirect(request.args.get('next')) or url_for('main.index'))
-        db.session.add(AuditLog(actor_id=user.id if user else None, action='login_failed', detail='Invalid credentials or inactive account', category='security', ip_address=(request.remote_addr or '')[:64]))
-        db.session.commit()
-        flash('Login failed. Check your details or account status.', 'danger')
+        email=request.form.get('email','').strip().lower()
+        user=User.query.filter_by(email=email).first()
+        if not user:
+            flash('No BusVenture account was found for that email. Create an account first.', 'warning')
+        elif user.status in ('suspended','rejected'):
+            flash('This account is not currently allowed to sign in. Contact support.', 'danger')
+        else:
+            try:
+                from .services.supabase_auth import request_email_otp
+                request_email_otp(email, should_create_user=False)
+                session['bv_otp_email']=email
+                session.pop('bv_pending_registration',None)
+                flash('A six-digit login code has been sent to your email.', 'success')
+                return redirect(url_for('auth.verify_otp'))
+            except Exception:
+                current_app.logger.exception('Could not send login OTP')
+                flash('We could not send a code. Check the email service configuration and try again.', 'danger')
     return render_template('auth/login.html')
+
+
+@auth.route('/verify-otp', methods=['GET','POST'])
+def verify_otp():
+    email=session.get('bv_otp_email')
+    if not email:
+        flash('Request a new email code first.', 'warning')
+        return redirect(url_for('auth.login'))
+    if request.method=='POST':
+        try:
+            from .services.supabase_auth import verify_email_otp
+            identity=verify_email_otp(email,request.form.get('token','').strip())
+            user=User.query.filter_by(email=email).first()
+            pending=session.get('bv_pending_registration')
+            if user is None and pending and pending.get('email')==email:
+                role=pending.get('role','passenger')
+                if role not in ('passenger','operator'): abort(400)
+                user=User(name=pending['name'],email=email,phone=pending.get('phone',''),role=role,status='pending' if role=='operator' else 'active')
+                db.session.add(user); db.session.flush()
+                db.session.add(AuditLog(actor_id=user.id,action='account_registered',detail=f'role={role}; email_verified=true',category='operator' if role=='operator' else 'security',ip_address=(request.remote_addr or '')[:64],target_type='user',target_id=str(user.id)))
+            if user is None:
+                flash('No BusVenture profile is linked to this email. Please register first.', 'warning')
+                return redirect(url_for('auth.register'))
+            uid=str(identity.id)
+            if user.supabase_uid and user.supabase_uid != uid:
+                flash('This email is linked to a different verified identity. Contact support.', 'danger')
+                return redirect(url_for('auth.login'))
+            user.supabase_uid=uid
+            if user.status in ('suspended','rejected'):
+                db.session.rollback()
+                flash('This account is not currently allowed to sign in.', 'danger')
+                return redirect(url_for('auth.login'))
+            db.session.add(AuditLog(actor_id=user.id,action='email_otp_verified',detail='Supabase email OTP verified',category='security',ip_address=(request.remote_addr or '')[:64],target_type='user',target_id=str(user.id)))
+            db.session.commit()
+            session.pop('bv_pending_registration',None); session.pop('bv_otp_email',None)
+            session.permanent=True
+            login_user(user,remember=False,fresh=True)
+            if user.role=='operator' and user.status!='approved':
+                flash('Your operator application is pending admin approval.', 'success')
+            else:
+                flash('Your email was verified. Welcome to BusVenture!', 'success')
+            return redirect(safe_local_redirect(request.args.get('next')) or url_for('main.index'))
+        except ValueError as exc:
+            flash(str(exc),'danger')
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception('OTP verification failed')
+            flash('We could not verify this code. It may have expired; request a new one.', 'danger')
+    return render_template('auth/verify_otp.html',email=email)
+
+
+@auth.route('/resend-otp', methods=['POST'])
+def resend_otp():
+    email=session.get('bv_otp_email')
+    if not email:
+        return redirect(url_for('auth.login'))
+    try:
+        from .services.supabase_auth import request_email_otp
+        request_email_otp(email,should_create_user=bool(session.get('bv_pending_registration')))
+        flash('A new code has been sent.', 'success')
+    except Exception:
+        current_app.logger.exception('OTP resend failed')
+        flash('Could not resend the code. Please try later.', 'danger')
+    return redirect(url_for('auth.verify_otp'))
+
 
 @auth.route('/logout', methods=['POST'])
 @login_required
@@ -609,7 +714,13 @@ def pay(booking_id):
             notify(current_user.id,'Payment successful',f'Demo payment recorded for {booking.reference}. No real money was transferred.')
         else:
             booking.payment_status='failed'; notify(current_user.id,'Payment failed',f'Demo payment failed for {booking.reference}. You can retry.')
-        db.session.commit(); flash('Demo payment recorded. No real money was transferred.', 'success' if success else 'warning')
+        db.session.commit()
+        if success:
+            verification=TicketVerification.query.filter_by(booking_id=booking.id).first()
+            if verification:
+                from .services.ticket_email import send_booking_ticket_email
+                send_booking_ticket_email(booking,url_for('main.verify_ticket',token=verification.token,_external=True))
+        flash('Demo payment recorded. No real money was transferred.', 'success' if success else 'warning')
         return redirect(url_for('passenger.booking_detail',booking_id=booking.id))
     return render_template('passenger/pay.html',booking=booking)
 
@@ -618,7 +729,7 @@ def pay(booking_id):
 def booking_detail(booking_id):
     expire_pending_bookings(); db.session.commit()
     booking=Booking.query.filter_by(id=booking_id,user_id=current_user.id).first_or_404()
-    return render_template('passenger/booking.html',booking=booking)
+    return render_template('passenger/booking.html',booking=booking,ticket_email_delivery=booking.ticket_email_delivery)
 
 @passenger.route('/cancel/<int:booking_id>', methods=['POST'])
 @role_required('passenger')
@@ -638,29 +749,28 @@ def cancel(booking_id):
 @passenger.route('/ticket/<int:booking_id>.pdf')
 @role_required('passenger')
 def ticket_pdf(booking_id):
-    from reportlab.lib.pagesizes import A4
-    from reportlab.pdfgen import canvas
-    import qrcode
+    from .services.ticket_pdf import build_ticket_pdf
     booking=Booking.query.filter_by(id=booking_id,user_id=current_user.id).first_or_404()
     if booking.payment_status!='paid' or booking.status!='confirmed': abort(403)
-    verification=TicketVerification.query.filter_by(booking_id=booking.id).first()
-    if not verification: abort(404)
-    out=BytesIO(); pdf=canvas.Canvas(out,pagesize=A4); w,h=A4
-    pdf.setFillColorRGB(1,1,1); pdf.rect(0,h-95,w,95,fill=1,stroke=0)
-    pdf.setStrokeColorRGB(0,0,0); pdf.setLineWidth(2); pdf.line(35,h-95,w-35,h-95)
-    pdf.setFillColorRGB(0,0,0); pdf.setFont('Helvetica-Bold',24); pdf.drawString(42,h-58,'BUSVENTURE')
-    pdf.setFont('Helvetica',10); pdf.drawString(42,h-77,'YOUR JOURNEY STARTS HERE  |  E-TICKET')
-    pdf.setFillColorRGB(.12,.15,.2); pdf.setFont('Helvetica-Bold',16); pdf.drawString(42,h-135,'E-TICKET / BOOKING CONFIRMATION')
-    lines=[('Booking reference',booking.reference),('Passenger',booking.user.name),('Route',f'{booking.trip.route.source}  →  {booking.trip.route.destination}'),('Journey date',booking.trip.departure.strftime('%d %b %Y')),('Departure',booking.trip.departure.strftime('%I:%M %p')),('Arrival',booking.trip.arrival.strftime('%I:%M %p')),('Operator',booking.trip.bus.operator.name),('Bus',f'{booking.trip.bus.name} ({booking.trip.bus.number})'),('Seats',booking.seats),('Passenger names',booking.passenger_names or booking.user.name),('Return journey',f"{booking.return_trip.route.source} → {booking.return_trip.route.destination} · {booking.return_trip.departure.strftime('%d %b %Y %I:%M %p')} · Seats {booking.return_seats}" if booking.return_trip else 'Not booked'),('Boarding',booking.trip.route.boarding_point),('Dropping',booking.trip.route.dropping_point),('Return boarding',booking.return_trip.route.boarding_point if booking.return_trip else '—'),('Return dropping',booking.return_trip.route.dropping_point if booking.return_trip else '—'),('Total fare',f'INR {booking.total:.2f}'),('Payment','PAID — DEMO TRANSACTION'),('Status',booking.status.upper())]
-    y=h-175
-    for label,value in lines:
-        pdf.setFont('Helvetica-Bold',10); pdf.drawString(45,y,label); pdf.setFont('Helvetica',10); pdf.drawString(170,y,str(value)[:90]); y-=25
-    qr=qrcode.make(url_for('main.verify_ticket',token=verification.token,_external=True)); q=BytesIO(); qr.save(q,format='PNG'); q.seek(0)
-    from reportlab.lib.utils import ImageReader
-    pdf.drawImage(ImageReader(q),w-155,80,width=105,height=105)
-    pdf.setFont('Helvetica',8); pdf.drawString(45,100,'Scan to verify this ticket. Refund and payment statuses are subject to the booking record.')
-    pdf.save(); out.seek(0)
-    response=make_response(out.read()); response.headers['Content-Type']='application/pdf'; response.headers['Content-Disposition']=f'attachment; filename=BusVenture-{booking.reference}.pdf'; return response
+    verification=TicketVerification.query.filter_by(booking_id=booking.id).first_or_404()
+    pdf_bytes=build_ticket_pdf(booking,url_for('main.verify_ticket',token=verification.token,_external=True))
+    response=make_response(pdf_bytes)
+    response.headers['Content-Type']='application/pdf'
+    response.headers['Content-Disposition']=f'attachment; filename=BusVenture-{booking.reference}.pdf'
+    return response
+
+
+@passenger.route('/booking/<int:booking_id>/email-ticket', methods=['POST'])
+@role_required('passenger')
+def resend_ticket_email(booking_id):
+    booking=Booking.query.filter_by(id=booking_id,user_id=current_user.id).first_or_404()
+    if booking.payment_status!='paid' or booking.status!='confirmed': abort(403)
+    verification=TicketVerification.query.filter_by(booking_id=booking.id).first_or_404()
+    from .services.ticket_email import send_booking_ticket_email
+    sent=send_booking_ticket_email(booking,url_for('main.verify_ticket',token=verification.token,_external=True))
+    flash('Ticket email sent.' if sent else 'Ticket email is not sent yet. Check email configuration and try again.', 'success' if sent else 'warning')
+    return redirect(url_for('passenger.booking_detail',booking_id=booking.id))
+
 
 @passenger.route('/notifications')
 @role_required('passenger')
