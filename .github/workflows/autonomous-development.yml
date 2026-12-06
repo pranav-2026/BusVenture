@@ -67,54 +67,10 @@ jobs:
         with:
           name: busventure-ai-patch
           path: ${{ runner.temp }}/busventure-ai-patch
-      - name: Validate patch paths and apply patch
+      - name: Validate and apply untrusted patch with trusted policy
         env:
           PATCH_FILE: ${{ runner.temp }}/busventure-ai-patch/agent.patch
-        run: |
-          python - <<'PY'
-          import os, pathlib, subprocess
-          patch = pathlib.Path(os.environ["PATCH_FILE"])
-          raw = patch.read_bytes()
-          if not raw or len(raw) > 2_000_000:
-              raise SystemExit("Patch is empty or exceeds 2 MB")
-          text = raw.decode("utf-8")
-          if "GIT binary patch" in text or "Binary files " in text or "new file mode 120000" in text or "old mode 120000" in text:
-              raise SystemExit("Binary or symlink patches are not allowed")
-          paths = set()
-          for line in text.splitlines():
-              if line.startswith(("+++ b/", "--- a/")):
-                  value = line[6:]
-                  if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
-                      raise SystemExit("Control characters in patch path")
-                  if value != "/dev/null":
-                      paths.add(value)
-          if not paths or len(paths) > 12:
-              raise SystemExit("Patch must change 1-12 files")
-          allowed = ("app/", "tests/", "docs/")
-          denied = ("app/instance/", "app/migrations/", "app/config.py", "app/settings.py",
-                    "app/extensions.py", "app/secrets/", "app/uploads/", "app/static/uploads/",
-                    "tests/conftest.py", "tests/fixtures/", "docs/research/", "docs/intelligence/")
-          suffixes = (".py", ".html", ".css", ".js", ".md", ".txt")
-          for name in paths:
-              p = pathlib.PurePosixPath(name)
-              if (not name.startswith(allowed) or name.startswith(denied) or
-                  p.is_absolute() or ".." in p.parts or "\\" in name or
-                  p.suffix.lower() not in suffixes):
-                  raise SystemExit("Protected or unsupported path: " + name)
-          subprocess.run(["git", "apply", "--check", str(patch)], check=True)
-          subprocess.run(["git", "apply", str(patch)], check=True)
-          subprocess.run(["git", "diff", "--check"], check=True)
-          stat = subprocess.check_output(["git", "diff", "--numstat"], text=True)
-          changed = 0
-          for row in stat.splitlines():
-              added, removed, *_ = row.split("\t")
-              if not added.isdigit() or not removed.isdigit():
-                  raise SystemExit("Binary or non-text changes are not allowed")
-              changed += int(added) + int(removed)
-          if changed > 800:
-              raise SystemExit("Patch exceeds 800 changed lines")
-          print("Patch path/size checks passed:", *sorted(paths), sep="\n- ")
-          PY
+        run: python -m scripts.patch_policy "$PATCH_FILE"
       - name: Install existing development dependencies
         run: python -m pip install -r requirements-dev.txt
       - name: Compile Python source
@@ -148,69 +104,26 @@ jobs:
           PATCH_FILE: ${{ runner.temp }}/busventure-ai-patch/agent.patch
           TASK_FILE: ${{ runner.temp }}/busventure-ai-patch/task.json
         run: |
+          python -m scripts.patch_policy "$PATCH_FILE"
           python - <<'PY'
-          import base64, json, os, pathlib, re, subprocess, urllib.request
+          import base64, json, os, pathlib, subprocess, urllib.request
           repo = os.environ["GITHUB_REPOSITORY"]
           token = os.environ["GITHUB_TOKEN"]
-          patch = pathlib.Path(os.environ["PATCH_FILE"])
           task_path = pathlib.Path(os.environ["TASK_FILE"])
           if not task_path.is_file() or task_path.stat().st_size > 20_000:
               raise SystemExit("Task metadata is missing or too large")
           task = json.loads(task_path.read_text(encoding="utf-8"))
           if not isinstance(task, dict):
               raise SystemExit("Task metadata must be a JSON object")
-          raw = patch.read_bytes()
-          if not raw or len(raw) > 2_000_000:
-              raise SystemExit("Publisher rejected empty or oversized patch")
-          text = raw.decode("utf-8")
-          if "GIT binary patch" in text or "Binary files " in text or "new file mode 120000" in text or "old mode 120000" in text:
-              raise SystemExit("Binary or symlink patches are not allowed")
-          paths = set()
-          for line in text.splitlines():
-              if line.startswith(("+++ b/", "--- a/")):
-                  value = line[6:]
-                  if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
-                      raise SystemExit("Control characters in patch path")
-                  if value != "/dev/null":
-                      paths.add(value)
-          allowed = ("app/", "tests/", "docs/")
-          denied = ("app/instance/", "app/migrations/", "app/config.py", "app/settings.py",
-                    "app/extensions.py", "app/secrets/", "app/uploads/", "app/static/uploads/",
-                    "tests/conftest.py", "tests/fixtures/", "docs/research/", "docs/intelligence/")
-          suffixes = (".py", ".html", ".css", ".js", ".md", ".txt")
-          if not paths or len(paths) > 12:
-              raise SystemExit("Publisher rejected patch file count")
-          for name in paths:
-              p = pathlib.PurePosixPath(name)
-              if (not name.startswith(allowed) or name.startswith(denied) or p.is_absolute() or
-                  ".." in p.parts or "\\" in name or p.suffix.lower() not in suffixes):
-                  raise SystemExit("Publisher rejected protected path: " + name)
-          patterns = [r"sk-or-v1-[A-Za-z0-9]{20,}", r"AIza[0-9A-Za-z_-]{30,}",
-                      r"gh[pousr]_[A-Za-z0-9_]{20,}", r"AKIA[0-9A-Z]{16}",
-                      r"-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----"]
-          if any(re.search(pattern, text) for pattern in patterns):
-              raise SystemExit("Publisher rejected secret-like content")
-          subprocess.run(["git", "apply", "--check", str(patch)], check=True)
-          subprocess.run(["git", "apply", str(patch)], check=True)
-          subprocess.run(["git", "diff", "--check"], check=True)
-          numstat = subprocess.check_output(["git", "diff", "--numstat"], text=True)
-          changed_lines = 0
-          for row in numstat.splitlines():
-              added, removed, *_ = row.split("\t")
-              if not added.isdigit() or not removed.isdigit():
-                  raise SystemExit("Publisher rejects binary or non-text changes")
-              changed_lines += int(added) + int(removed)
-          if changed_lines > 800:
-              raise SystemExit("Publisher rejected patch line count")
-          subprocess.run(["git", "add", "--", *sorted(paths)], check=True)
-          if subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode == 0:
-              raise SystemExit("No staged changes")
           title = task.get("title", "BusVenture improvement")
           summary = task.get("summary", "Automated change; review the complete diff.")
           if not isinstance(title, str) or not isinstance(summary, str):
               raise SystemExit("Task title and summary must be text")
           title = title.strip()[:90] or "BusVenture improvement"
           summary = summary.strip()[:3500]
+          subprocess.run(["git", "add", "--", "app/static/css", "docs"], check=True)
+          if subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode == 0:
+              raise SystemExit("No staged changes")
           branch = "ai/weekly-" + os.environ["RUN_ID"]
           subprocess.run(["git", "config", "user.name", "github-actions[bot]"], check=True)
           subprocess.run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], check=True)
@@ -230,8 +143,8 @@ jobs:
                   return json.loads(response.read().decode())
           body = ("## Automated proposal — human review required\n\n" + summary +
                   "\n\n### Safety\n- Created as a draft; never auto-merged or deployed.\n"
-                  "- Patch was generated by the free-model coding job and tested in a separate job with no secrets.\n"
-                  "- Publishing job applied the already-tested patch; it did not execute generated code.\n"
+                  "- AI write scope is limited to static CSS and ordinary documentation.\n"
+                  "- Patch paths, file count, line count, size and secret-like content are checked in both validation and publishing jobs.\n"
                   "- Review the complete diff and CI before manually merging.")
           result = api("/pulls", {"title": "[AI draft] " + title, "head": branch,
                                   "base": "main", "body": body, "draft": True})
