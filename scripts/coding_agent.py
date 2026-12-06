@@ -20,7 +20,6 @@ GITHUB_API = "https://api.github.com"
 REPO = os.environ.get("GITHUB_REPOSITORY", "pranav-2026/BusVenture")
 BASE = "main"
 MAX_TURNS = 24
-MAX_TEST_RUNS = 3
 MAX_CHANGED_FILES = 12
 MAX_DIFF_LINES = 800
 MODEL_ORDER = ["openrouter/free"]
@@ -66,10 +65,10 @@ TOOLS = [
     {"type": "function", "function": {"name": "read_file", "description": "Read a tracked UTF-8 repository file. Use this to inspect code before editing.", "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"], "additionalProperties": False}}},
     {"type": "function", "function": {"name": "write_file", "description": "Create or replace one file under app/, tests/ or docs/. Restricted paths are rejected. This changes only the temporary branch workspace.", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}}, "required": ["path", "content"], "additionalProperties": False}}},
     {"type": "function", "function": {"name": "inspect_diff", "description": "Inspect the current patch and change summary before finishing.", "parameters": {"type": "object", "properties": {}, "required": [], "additionalProperties": False}}},
-    {"type": "function", "function": {"name": "finish_task", "description": "Submit the completed task title and summary. This succeeds only after a passing full test run and non-empty changes.", "parameters": {"type": "object", "properties": {"title": {"type": "string"}, "summary": {"type": "string"}}, "required": ["title", "summary"], "additionalProperties": False}}},
+    {"type": "function", "function": {"name": "finish_task", "description": "Submit the completed task title and summary after inspecting a non-empty focused diff. A separate secret-free job will run tests.", "parameters": {"type": "object", "properties": {"title": {"type": "string"}, "summary": {"type": "string"}}, "required": ["title", "summary"], "additionalProperties": False}}},
 ]
 
-state: dict[str, Any] = {"tests_passed": False, "test_runs": 0, "writes": 0, "task": None}
+state: dict[str, Any] = {"writes": 0, "task": None}
 
 
 def run(args: list[str], *, timeout: int = 60, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -158,34 +157,9 @@ def tool_write_file(path: str, content: str) -> dict:
         if intent.returncode:
             return {"error": "Could not register the new file for diff inspection: " + intent.stdout[-2000:]}
     state["writes"] += 1
-    state["tests_passed"] = False
     return {"ok": True, "path": path, "characters_written": len(content)}
 
 
-def clean_test_env() -> dict[str, str]:
-    env = os.environ.copy()
-    for key in list(env):
-        if key in ("OPENROUTER_API_KEY", "GEMINI_API_KEY", "GITHUB_TOKEN", "ACTIONS_RUNTIME_TOKEN") or key.startswith("ACTIONS_ID_TOKEN_"):
-            env.pop(key, None)
-    return env
-
-
-def tool_run_tests() -> dict:
-    if state["test_runs"] >= MAX_TEST_RUNS:
-        return {"error": f"Test-run limit ({MAX_TEST_RUNS}) reached."}
-    state["test_runs"] += 1
-    env = clean_test_env()
-    compile_result = run([sys.executable, "-m", "compileall", "-q", "app", "tests", "run.py", "scripts"], timeout=120, env=env)
-    if compile_result.returncode:
-        state["tests_passed"] = False
-        return {"passed": False, "stage": "compileall", "output": compile_result.stdout[-10000:]}
-    try:
-        tests = run([sys.executable, "-m", "pytest", "-q"], timeout=480, env=env)
-    except subprocess.TimeoutExpired as exc:
-        state["tests_passed"] = False
-        return {"passed": False, "stage": "pytest", "output": str(exc)[:2000]}
-    state["tests_passed"] = tests.returncode == 0
-    return {"passed": state["tests_passed"], "stage": "pytest", "exit_code": tests.returncode, "output": tests.stdout[-12000:]}
 
 
 def tool_inspect_diff() -> dict:
@@ -212,8 +186,6 @@ def execute_tool(name: str, args: dict) -> dict:
             return tool_read_file(args["path"])
         if name == "write_file":
             return tool_write_file(args["path"], args["content"])
-        if name == "run_tests":
-            return tool_run_tests()
         if name == "inspect_diff":
             return tool_inspect_diff()
         if name == "finish_task":
