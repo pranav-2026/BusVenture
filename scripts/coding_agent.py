@@ -24,7 +24,8 @@ MAX_CHANGED_FILES = 12
 MAX_DIFF_LINES = 800
 MODEL_ORDER = ["openrouter/free"]
 ALLOWED_WRITE_ROOTS = ("app/", "tests/", "docs/")
-READ_BLOCKED_PARTS = (".env", "instance/", ".git/")
+READ_BLOCKED_PARTS = (".env", "instance/", ".git/", "app/secrets/", "app/uploads/", "app/static/uploads/", "tests/fixtures/")
+PROTECTED_READ_PATHS = ("app/config.py", "app/settings.py", "app/extensions.py", "tests/conftest.py")
 PROTECTED_WRITE_PATHS = ("app/instance/", "app/migrations/", "app/config.py", "app/settings.py", "app/extensions.py", "app/secrets/", "app/uploads/", "app/static/uploads/", "tests/conftest.py", "tests/fixtures/", "docs/research/", "docs/intelligence/")
 ALLOWED_TEXT_SUFFIXES = (".py", ".html", ".css", ".js", ".md", ".txt")
 SECRET_PATTERNS = [
@@ -92,7 +93,10 @@ def safe_path(raw: str) -> Path:
 
 
 def is_readable(raw: str) -> bool:
-    return not any(part in raw for part in READ_BLOCKED_PARTS) and not raw.endswith((".db", ".sqlite", ".sqlite3"))
+    return (isinstance(raw, str) and not any(part in raw for part in READ_BLOCKED_PARTS)
+            and not any(raw == path or raw.startswith(path + "/") for path in PROTECTED_READ_PATHS)
+            and not raw.endswith((".db", ".sqlite", ".sqlite3"))
+            and not raw.endswith((".pem", ".key", ".p12", ".pfx")) )
 
 
 def is_writable(raw: str) -> bool:
