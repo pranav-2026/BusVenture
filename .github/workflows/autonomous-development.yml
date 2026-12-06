@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   generate:
-    if: github.repository == 'pranav-2026/BusVenture'
+    if: github.repository == 'pranav-2026/BusVenture' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
