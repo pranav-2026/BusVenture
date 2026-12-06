@@ -276,13 +276,12 @@ def utilisation_report():
         total_booked = 0
         for trip in trips:
             total_capacity += bus.seats or 0
-            booked_count = BookedSeat.query.filter_by(trip_id=trip.id).count()
-            # Only count bookings that are not cancelled/expired
-            valid_bookings = Booking.query.filter_by(trip_id=trip.id).filter(
+            # Only count BookedSeats from valid (non-cancelled) bookings
+            booked_count = BookedSeat.query.join(Booking, BookedSeat.booking_id == Booking.id).filter(
+                Booking.trip_id == trip.id,
                 Booking.status.in_(['confirmed', 'paid']),
-                Booking.payment_status.in_(['paid', 'demo_paid']),
+                Booking.payment_status.in_(['paid', 'demo_paid'])
             ).count()
-            # Use BookedSeat count as the authoritative seat count, but cross-check with booking seats
             total_booked += booked_count
         occupancy_pct = round((total_booked / total_capacity) * 100, 1) if total_capacity else 0.0
         report.append({

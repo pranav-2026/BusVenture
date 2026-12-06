@@ -18,22 +18,22 @@
       <tr>
         <td><strong>{{ alert.bus.name }}</strong><br><span class="muted small">{{ alert.bus.number }}</span></td>
         <td>
-          {% if alert.items[0].status == 'expired' }}<span class="badge expired">Expired</span>
-          {% elif alert.items[0].status == 'soon' }><span class="badge warning">Expires soon</span>
-          {% elif alert.items[0].status == 'no_record' }><span class="badge neutral">Not recorded</span>
-          {% else }><span class="badge valid">Valid</span>{% endif %}
+          {% if alert.items[0].status == 'expired' %}<span class="badge expired">Expired</span>
+          {% elif alert.items[0].status == 'soon' %}<span class="badge warning">Expires soon</span>
+          {% elif alert.items[0].status == 'no_record' %}<span class="badge neutral">Not recorded</span>
+          {% else %}<span class="badge valid">Valid</span>{% endif %}
         </td>
         <td>
-          {% if alert.items[1].status == 'expired' }><span class="badge expired">Expired</span>
-          {% elif alert.items[1].status == 'soon' }><span class="badge warning">Expires soon</span>
-          {% elif alert.items[1].status == 'no_record' }><span class="badge neutral">Not recorded</span>
-          {% else }><span class="badge valid">Valid</span>{% endif %}
+          {% if alert.items[1].status == 'expired' %}<span class="badge expired">Expired</span>
+          {% elif alert.items[1].status == 'soon' %}<span class="badge warning">Expires soon</span>
+          {% elif alert.items[1].status == 'no_record' %}<span class="badge neutral">Not recorded</span>
+          {% else %}<span class="badge valid">Valid</span>{% endif %}
         </td>
         <td>
-          {% if alert.items[2].status == 'expired' }><span class="badge expired">Expired</span>
-          {% elif alert.items[2].status == 'soon' }><span class="badge warning">Expires soon</span>
-          {% elif alert.items[2].status == 'no_record' }><span class="badge neutral">Not recorded</span>
-          {% else }><span class="badge valid">Valid</span>{% endif %}
+          {% if alert.items[2].status == 'expired' %}<span class="badge expired">Expired</span>
+          {% elif alert.items[2].status == 'soon' %}<span class="badge warning">Expires soon</span>
+          {% elif alert.items[2].status == 'no_record' %}<span class="badge neutral">Not recorded</span>
+          {% else %}<span class="badge valid">Valid</span>{% endif %}
         </td>
         <td><a class="btn light" href="{{ url_for('stage8.vehicle_detail', bus_id=alert.bus.id) }}">Manage bus</a></td>
       </tr>

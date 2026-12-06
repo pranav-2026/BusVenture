@@ -42,6 +42,7 @@ def make_trip(operator, bus_name='Test Bus', bus_number='TEST001', source='Salem
     departure = datetime.now() + timedelta(days=days_from_now)
     trip = Trip(bus_id=bus.id, route_id=route.id, departure=departure,
                 arrival=departure + timedelta(hours=6), fare=fare)
+    db.session.add(trip)
     db.session.commit()
     return trip
 
