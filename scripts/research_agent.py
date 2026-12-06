@@ -9,7 +9,6 @@ import os
 import re
 import sys
 import urllib.error
-import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -100,16 +99,6 @@ def ask_openrouter(prompt: str) -> str:
     return result["choices"][0]["message"]["content"]
 
 
-def ask_gemini(prompt: str) -> str:
-    key = os.environ["GEMINI_API_KEY"]
-    model = urllib.parse.quote(os.getenv("GEMINI_MODEL", "gemini-2.5-flash"), safe="")
-    result = post_json(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={urllib.parse.quote(key)}", {}, {
-        "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
-        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 5000}
-    })
-    return "\n".join(part.get("text", "") for part in result["candidates"][0]["content"]["parts"] if "text" in part)
-
 
 def research_with_ai(items: list[dict[str, str]]) -> tuple[str, str]:
     prompt = "Review these recent public technology/industry feed items for BusVenture. Prefer actionable findings over generic summaries. Cite only URLs present below.\n\n" + json.dumps(items, ensure_ascii=False)
@@ -119,13 +108,9 @@ def research_with_ai(items: list[dict[str, str]]) -> tuple[str, str]:
             return ask_openrouter(prompt), "OpenRouter"
         except Exception as exc:
             errors.append(f"OpenRouter failed: {type(exc).__name__}")
-    if os.getenv("GEMINI_API_KEY"):
-        try:
-            return ask_gemini(prompt), "Gemini fallback"
-        except Exception as exc:
-            errors.append(f"Gemini failed: {type(exc).__name__}")
+
     reason = "; ".join(errors) if errors else "No AI API key configured"
-    return ("AI analysis was not generated. " + reason + ". Add the optional repository secrets and rerun this workflow.\n\n" +
+    return ("AI analysis was not generated. " + reason + ". Add the optional OPENROUTER_API_KEY repository secret and rerun this workflow.\n\n" +
             "## Source digest\n" + "\n".join(f"- [{x['title']}]({x['url']}) — {x['source']}" for x in items)), "No AI (fallback digest)"
 
 
