@@ -90,7 +90,7 @@ def validate_feature_source(source: str):
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str) and index == 0:
             continue
         if isinstance(node, ast.ImportFrom):
-            if node.level or node.module != "flask" or any(a.name not in {"Blueprint", "render_template"} for a in node.names):
+            if node.level or node.module != "flask" or any(a.name not in {"Blueprint", "render_template"} or a.asname for a in node.names):
                 raise ValueError("Feature module may import only Flask Blueprint and render_template.")
             continue
         if isinstance(node, ast.Assign):
@@ -131,12 +131,14 @@ def validate_feature_module():
     validate_feature_source(Path("app/features/landing.py").read_text(encoding="utf-8"))
 
 def validate_worktree(paths: list[str]):
+    if ("app/__init__.py" in paths) != ("app/features/landing.py" in paths):
+        raise ValueError("The isolated feature module and its exact app registration must be proposed together.")
     if "app/features/landing.py" in paths: validate_feature_module()
     for name in paths:
         if name.startswith("app/templates/features/"):
             content = Path(name).read_text(encoding="utf-8").lower()
-            if any(token in content for token in ("<form", "<iframe", "<object", "<embed", "javascript:")):
-                raise ValueError("Feature templates cannot contain forms or embedded active content.")
+            if any(token in content for token in ("<form", "<iframe", "<object", "<embed", "javascript:", "current_user", "session", "config.", "request.", "g.")):
+                raise ValueError("Feature templates cannot contain forms, embedded active content or sensitive request/session context.")
         if name.startswith("app/static/js/features/"):
             content = Path(name).read_text(encoding="utf-8")
             if re.search(r"\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon)\b|document\.cookie|localStorage|sessionStorage", content, re.IGNORECASE):
