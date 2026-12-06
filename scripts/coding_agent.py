@@ -100,7 +100,7 @@ def is_readable(raw: str) -> bool:
 
 
 def is_writable(raw: str) -> bool:
-    if not isinstance(raw, str) or not raw or raw.startswith("/") or "\\" in raw or "\x00" in raw:
+    if not isinstance(raw, str) or not raw or raw.startswith("/") or "\\" in raw or any(ord(ch) < 32 or ord(ch) == 127 for ch in raw):
         return False
     parts = Path(raw).parts
     if not parts or any(part in ("", ".", "..") for part in parts):
