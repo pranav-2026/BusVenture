@@ -307,6 +307,7 @@ def verify_otp():
                 role=pending.get('role','passenger')
                 if role not in ('passenger','operator'): abort(400)
                 user=User(name=pending['name'],email=email,phone=pending.get('phone',''),role=role,status='pending' if role=='operator' else 'active')
+                user.set_password(secrets.token_urlsafe(48))  # Unusable random fallback; all sign-in is OTP-only.
                 db.session.add(user); db.session.flush()
                 db.session.add(AuditLog(actor_id=user.id,action='account_registered',detail=f'role={role}; email_verified=true',category='operator' if role=='operator' else 'security',ip_address=(request.remote_addr or '')[:64],target_type='user',target_id=str(user.id)))
             if user is None:
