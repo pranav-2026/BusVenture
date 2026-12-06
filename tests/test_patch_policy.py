@@ -80,7 +80,7 @@ def test_feature_ast_accepts_only_public_read_only_template_view():
     validate_feature_source(
         "from flask import Blueprint, render_template\n"
         "features = Blueprint('features', __name__)\n"
-        "@features.route('/help', methods=['GET'])\n"
+        "@features.route('/features/help', methods=['GET'])\n"
         "def help_page():\n"
         "    return render_template('features/help.html')\n"
     )
