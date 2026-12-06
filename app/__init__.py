@@ -20,9 +20,11 @@ def create_app(config_class=Config):
         return db.session.get(User, int(user_id))
 
     from .routes import main, auth, passenger, operator, admin
+    from .features.landing import features
     from .stage8_routes import stage8
     from .admin_pro_routes import admin_pro
     app.register_blueprint(main)
+    app.register_blueprint(features)
     app.register_blueprint(auth, url_prefix='/auth')
     app.register_blueprint(passenger, url_prefix='/passenger')
     app.register_blueprint(operator, url_prefix='/operator')
