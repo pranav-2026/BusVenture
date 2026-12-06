@@ -1,6 +1,6 @@
 """Regression tests for the trusted controlled-feature patch boundary."""
 import pytest
-from scripts.patch_policy import extract_file_changes, extract_paths, validate_patch_text
+from scripts.patch_policy import changed_paths_from_status, extract_file_changes, extract_paths, validate_patch_text
 
 
 def patch(old, new, body="@@ -1 +1 @@\n-old\n+new\n"):
@@ -99,3 +99,27 @@ def test_feature_ast_rejects_imports_methods_and_dynamic_template_context(source
     from scripts.patch_policy import validate_feature_source
     with pytest.raises(ValueError):
         validate_feature_source(source)
+
+
+def test_changed_paths_from_git_status_includes_untracked_and_intent_to_add():
+    status = (
+        " M app/__init__.py\\n"
+        " A app/features/landing.py\\n"
+        "?? app/templates/features/travel_info.html\\n"
+    )
+    assert changed_paths_from_status(status) == [
+        "app/__init__.py",
+        "app/features/landing.py",
+        "app/templates/features/travel_info.html",
+    ]
+
+
+@pytest.mark.parametrize("status", [
+    "M  app/__init__.py\\n",
+    "R  old.py -> new.py\\n",
+    "UU app/__init__.py\\n",
+    "?? \"path with spaces.py\"\\n",
+])
+def test_changed_paths_from_git_status_rejects_staged_renamed_or_ambiguous_entries(status):
+    with pytest.raises(ValueError):
+        changed_paths_from_status(status)
