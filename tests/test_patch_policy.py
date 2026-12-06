@@ -5,7 +5,11 @@ from scripts.patch_policy import extract_paths, validate_patch_text
 
 
 def patch(old, new, body="@@ -1 +1 @@\n-old\n+new\n"):
-    return f"diff --git a/{old} b/{new}\n--- a/{old}\n+++ b/{new}\n{body}"
+    old_header = "--- /dev/null" if old is None else f"--- a/{old}"
+    new_header = "+++ /dev/null" if new is None else f"+++ b/{new}"
+    diff_old = old or new
+    diff_new = new or old
+    return f"diff --git a/{diff_old} b/{diff_new}\n{old_header}\n{new_header}\n{body}"
 
 
 def test_allows_only_static_css_and_non_policy_docs():
@@ -26,13 +30,11 @@ def test_rejects_sensitive_or_unsupported_paths(path):
 
 
 def test_new_file_header_is_parsed_correctly():
-    value = "diff --git a/docs/new.md b/docs/new.md\n--- /dev/null\n+++ b/docs/new.md\n@@ -0,0 +1 @@\n+hello\n"
-    assert extract_paths(value) == ["docs/new.md"]
+    assert extract_paths(patch(None, "docs/new.md", "@@ -0,0 +1 @@\n+hello\n")) == ["docs/new.md"]
 
 
 def test_deleted_file_header_is_parsed_correctly():
-    value = "diff --git a/docs/old.md b/docs/old.md\n--- a/docs/old.md\n+++ /dev/null\n@@ -1 +0,0 @@\n-goodbye\n"
-    assert extract_paths(value) == ["docs/old.md"]
+    assert extract_paths(patch("docs/old.md", None, "@@ -1 +0,0 @@\n-goodbye\n")) == ["docs/old.md"]
 
 
 @pytest.mark.parametrize("secret", [
