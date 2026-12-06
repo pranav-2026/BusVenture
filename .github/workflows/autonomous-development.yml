@@ -85,7 +85,8 @@ jobs:
                   value = line[6:]
                   if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
                       raise SystemExit("Control characters in patch path")
-                  paths.add(value)
+                  if value != "/dev/null":
+                      paths.add(value)
           if not paths or len(paths) > 12:
               raise SystemExit("Patch must change 1-12 files")
           allowed = ("app/", "tests/", "docs/")
@@ -156,6 +157,7 @@ jobs:
               if line.startswith(("+++ b/", "--- a/")):
                   value = line[6:]
                   if value != "/dev/null":
+                      if value != "/dev/null":
                       paths.add(value)
           allowed = ("app/", "tests/", "docs/")
           denied = ("app/instance/", "app/migrations/", "app/config.py", "app/settings.py",
