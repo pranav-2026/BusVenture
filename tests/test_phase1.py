@@ -344,6 +344,8 @@ class TestWelcomeCoupon:
             trip = make_trip(op)
             user = make_passenger(email='couponnew@example.test')
             db.session.commit()
+            # Re-query the trip to ensure it's bound to the session
+            trip = Trip.query.get(trip.id)
         login(client, 'couponnew@example.test', 'StrongPass123!')
         client.post(f'/passenger/hold/{trip.id}', data={'seats': '1A'})
         response = client.post(f'/passenger/book/{trip.id}',
@@ -363,6 +365,8 @@ class TestWelcomeCoupon:
             make_booking(user, trip, reference='BVRPEAT01', status='confirmed',
                          payment_status='paid', seats='1A')
             db.session.commit()
+            # Re-query the trip to ensure it's bound to the session
+            trip = Trip.query.get(trip.id)
         login(client, 'couponrepeat@example.test', 'StrongPass123!')
         trip2 = make_trip(op, days_from_now=5)
         client.post(f'/passenger/hold/{trip2.id}', data={'seats': '2A'})
