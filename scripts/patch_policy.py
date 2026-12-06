@@ -39,7 +39,6 @@ def allowed(path: str, status: str) -> bool:
     if path == "app/__init__.py": return status == "modified"
     if path == "app/features/landing.py": return status == "added"
     if path.startswith("app/templates/features/"): return status == "added" and suffix == ".html"
-    if path.startswith("app/static/js/features/"): return status == "added" and suffix == ".js"
     return bool(re.fullmatch(r"tests/test_ai_features_[a-z0-9_]+\.py", path)) and status == "added"
 
 def extract_file_changes(text: str) -> dict[str, str]:
@@ -143,12 +142,8 @@ def validate_worktree(paths: list[str]):
     for name in paths:
         if name.startswith("app/templates/features/"):
             content = Path(name).read_text(encoding="utf-8").lower()
-            if any(token in content for token in ("<form", "<iframe", "<object", "<embed", "javascript:", "current_user", "session", "config.", "request.", "g.")):
+            if any(token in content for token in ("<form", "<iframe", "<object", "<embed", "<script", "javascript:", "current_user", "session", "config.", "request.", "g.")):
                 raise ValueError("Feature templates cannot contain forms, embedded active content or sensitive request/session context.")
-        if name.startswith("app/static/js/features/"):
-            content = Path(name).read_text(encoding="utf-8")
-            if re.search(r"\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon)\b|document\.cookie|localStorage|sessionStorage", content, re.IGNORECASE):
-                raise ValueError("Feature JavaScript cannot make network requests or access browser storage/cookies.")
     if "app/__init__.py" in paths:
         diff=subprocess.check_output(["git","diff","--unified=0","--","app/__init__.py"],text=True)
         added=[x[1:] for x in diff.splitlines() if x.startswith("+") and not x.startswith("+++")]
