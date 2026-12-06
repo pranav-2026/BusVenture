@@ -116,6 +116,9 @@ def validate_feature_source(source: str):
                 or decorator.func.attr != "route" or len(decorator.args) != 1
                 or not isinstance(decorator.args[0], ast.Constant) or not isinstance(decorator.args[0].value, str)):
                 raise ValueError("Feature views must use a literal public Blueprint route.")
+            route_path = decorator.args[0].value
+            if not route_path.startswith("/features/") or "<" in route_path or ">" in route_path:
+                raise ValueError("Autonomous feature routes must use fixed /features/... paths.")
             for keyword in decorator.keywords:
                 if keyword.arg != "methods" or not isinstance(keyword.value, (ast.List, ast.Tuple)) or len(keyword.value.elts) != 1 or not isinstance(keyword.value.elts[0], ast.Constant) or keyword.value.elts[0].value != "GET":
                     raise ValueError("Autonomous feature routes must be GET-only.")
