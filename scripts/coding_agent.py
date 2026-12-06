@@ -25,14 +25,14 @@ MAX_TURNS = 24
 MAX_CHANGED_FILES = 12
 MAX_DIFF_LINES = 800
 MODEL_ORDER = ["openrouter/free"]
-ALLOWED_WRITE_ROOTS = ("app/static/css/", "docs/")
-READ_BLOCKED_PARTS = (".env", "instance/", ".git/", "app/secrets/", "app/uploads/", "app/static/uploads/", "tests/fixtures/")
-PROTECTED_READ_PATHS = ("app/config.py", "app/settings.py", "app/extensions.py", "tests/conftest.py")
+ALLOWED_WRITE_ROOTS = ("app/static/css/", "app/static/js/features/", "app/templates/features/", "app/features/", "tests/", "docs/")
+READ_BLOCKED_PARTS = (".env", "instance/", ".git/", "app/secrets/", "app/uploads/", "app/static/uploads/", "tests/", "migrations/", "app/routes.py", "app/models.py", "app/stage8_routes.py", "app/admin_pro_routes.py", "app/extensions.py", "config.py", "app/templates/auth/", "app/templates/passenger/book.html", "app/templates/passenger/booking.html", "app/templates/passenger/pay.html")
+PROTECTED_READ_PATHS = ("tests/conftest.py",)
 PROTECTED_WRITE_PATHS = ("docs/research/", "docs/intelligence/")
-ALLOWED_TEXT_SUFFIXES = (".css", ".md", ".txt")
+ALLOWED_TEXT_SUFFIXES = (".css", ".js", ".html", ".py", ".md", ".txt")
 from scripts.patch_policy import SECRET_PATTERNS as PATCH_SECRET_PATTERNS
 SECRET_PATTERNS = list(PATCH_SECRET_PATTERNS)
-SYSTEM_PROMPT = """You are BusVenture's autonomous design/documentation assistant. Select ONE small, valuable, reviewable improvement per run.
+SYSTEM_PROMPT = """You are BusVenture's autonomous feature developer. Select ONE small, valuable, reviewable public-facing feature per run.
 
 Project context: Flask + SQLAlchemy + SQLite bus booking application. Roadmap:
 Stage 6 Professional UI; Stage 7 Advanced Booking; Stage 8 Operator Pro; Stage 9 Admin Pro; Stage 10 Real-time Travel; Stage 11 Business System; Stage 12 Production Release.
@@ -48,7 +48,7 @@ Safety and scope:
 - Do not introduce paid APIs, billing, real payment processing, SMS/WhatsApp/email services, real GPS hardware dependencies, or proprietary services. No new dependencies.
 - Do not make destructive data changes. Do not remove security checks or weaken authentication, authorization, validation, CSRF, or ownership checks.
 - Never add secrets, API keys, tokens, passwords, personal data or sample real passenger data.
-- Keep changes focused: at most 12 files and 800 changed lines. Limit work to a visual CSS refinement or a documentation correction; never modify business logic or tests.
+- Keep changes focused: at most 12 files and 800 changed lines. Prefer one useful public information/discovery feature or front-end enhancement with additive tests. Never change sensitive workflows or existing tests.
 - Avoid changing tests merely to make failures disappear. Tests must verify correct behavior.
 - If the baseline has failures, diagnose and fix only a directly relevant, well-understood issue. If it cannot be safely fixed within this run, do not submit a PR.
 - No merge, release, deploy, hosting setup, external account action, or production data access is possible or permitted.
@@ -105,9 +105,20 @@ def is_writable(raw: str) -> bool:
         return False
     if any(raw.startswith(prefix) for prefix in PROTECTED_WRITE_PATHS):
         return False
-    if Path(raw).suffix.lower() not in ALLOWED_TEXT_SUFFIXES:
-        return False
-    return is_readable(raw)
+    suffix = Path(raw).suffix.lower()
+    if raw.startswith("app/static/css/"):
+        return suffix == ".css"
+    if raw.startswith("docs/"):
+        return raw.count("/") == 1 and suffix in (".md", ".txt") and is_readable(raw)
+    if raw == "app/__init__.py" or raw == "app/features/landing.py":
+        return True
+    if raw.startswith("app/templates/features/"):
+        return suffix == ".html"
+    if raw.startswith("app/static/js/features/"):
+        return suffix == ".js"
+    if raw.startswith("tests/"):
+        return bool(re.fullmatch(r"tests/test_ai_features_[a-z0-9_]+\.py", raw))
+    return False
 
 
 def tool_list_files() -> dict:
@@ -138,12 +149,15 @@ def tool_read_file(path: str) -> dict:
 
 def tool_write_file(path: str, content: str) -> dict:
     if not is_writable(path):
-        return {"error": "Write denied. Only app/static/css/*.css and ordinary docs/*.md or docs/*.txt are allowed."}
+        return {"error": "Write denied. Only CSS, ordinary root docs, and new isolated public-feature files/tests are allowed."}
     if len(content.encode("utf-8")) > 45_000:
         return {"error": "File exceeds the 45 KB write limit."}
     if any(pattern.search(content) for pattern in SECRET_PATTERNS):
         return {"error": "Possible credential/private-key content detected; write rejected."}
     target = safe_path(path)
+    tracked_before = run(["git", "ls-files", "--error-unmatch", "--", path], timeout=15)
+    if tracked_before.returncode == 0 and path != "app/__init__.py" and not path.startswith("app/static/css/") and not path.startswith("docs/"):
+        return {"error": "Feature modules, templates, JavaScript and AI tests may only be created as new files."}
     current = target
     while current != ROOT:
         if current.is_symlink():
@@ -268,10 +282,10 @@ def run_agent() -> None:
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": (
-            "Start one small, high-value BusVenture development task. First inspect the repository file list, README, "
-            "newest docs/research report, PRODUCT_BENCHMARK_GUIDE.md, relevant stage reports and the specific implementation/tests. "
-            "Choose a small visual CSS refinement or documentation improvement only. Do not change app behavior, templates, JavaScript, Python, tests or security-sensitive flows. "
-            "professional feature with focused regression tests over speculative integrations. Do not make a broad rewrite. "
+            "Start one small, high-value BusVenture feature task. First inspect the repository file list, README, "
+            "newest research report, PRODUCT_BENCHMARK_GUIDE.md, relevant stage reports and app/__init__.py. "
+            "Choose a useful public-facing information/discovery feature or front-end enhancement. Add a GET-only public blueprint, its own template and feature-specific JavaScript, plus additive tests. Do not touch booking, payment, refunds, authentication, authorization, admin/operator mutations, models, existing routes or protected files. "
+            "Prefer a small working feature with focused regression tests over speculative integrations. Do not make a broad rewrite. "
             "Use only the provided tools. Do not run or execute code; a separate isolated job will test the patch. "
             "Inspect the diff and call finish_task. If you cannot safely finish a focused patch, stop without finish_task."
         )},
