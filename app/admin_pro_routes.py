@@ -194,6 +194,21 @@ def fraud():
         title='Possible duplicate simulated payments'
         if not FraudAlert.query.filter_by(category='payment_pattern',related_user_id=user_id,status='open',title=title).first():
             db.session.add(FraudAlert(category='payment_pattern',severity='high',title=title,description=f'{n} successful simulated payment records with the same amount (₹{amount}) were recorded for one account in 10 minutes. Verify booking references; no real payment gateway is connected.',related_user_id=user_id))
+    # New alert: bookings with large seat quantities (potential ticket scalping)
+    large_seat_bookings=Booking.query.filter(Booking.status=='confirmed',Booking.total > 500,Booking.created_at>=cutoff).all()
+    for booking in large_seat_bookings:
+        if booking.seats and int(booking.seats) > 20:
+            title='Large seat quantity booking'
+            if not FraudAlert.query.filter_by(category='large_seat_pattern',related_booking_id=booking.id,status='open',title=title).first():
+                db.session.add(FraudAlert(category='large_seat_pattern',severity='medium',title=title,description=f'Booking {booking.reference} recorded {booking.seats} seats, well above typical purchase size. Verify intent.',related_booking_id=booking.id,related_user_id=booking.user_id))
+    # New alert: bookings created outside normal hours (suspicious timing)
+    unusual_hour_bookings=Booking.query.filter(Booking.status=='confirmed',Booking.created_at>=cutoff).all()
+    for booking in unusual_hour_bookings:
+        hour=booking.created_at.hour if booking.created_at else 0
+        if hour < 5 or hour > 23:
+            title='Suspicious booking timing'
+            if not FraudAlert.query.filter_by(category='unusual_time_pattern',related_booking_id=booking.id,status='open',title=title).first():
+                db.session.add(FraudAlert(category='unusual_time_pattern',severity='low',title=title,description=f'Booking {booking.reference} created at {hour}:00 UTC, outside typical business hours. Verify booking legitimacy.',related_booking_id=booking.id,related_user_id=booking.user_id))
     operator_changes=AuditLog.query.filter(AuditLog.category=='operator',AuditLog.created_at>=cutoff).count()
     if operator_changes>=8 and not FraudAlert.query.filter_by(category='operator_activity',status='open',title='Unusually high operator/admin activity').first():
         db.session.add(FraudAlert(category='operator_activity',severity='low',title='Unusually high operator/admin activity',description=f'{operator_changes} operator-category events were logged in 10 minutes. Review the operator activity log.'))
