@@ -240,6 +240,41 @@ def search():
         except ValueError: pass
     if request.args.get('amenity'): query = query.filter(Bus.amenities.ilike(f"%{request.args['amenity']}%"))
     if request.args.get('bus_type'): query = query.filter(Bus.bus_type.ilike(f"%{request.args['bus_type'].strip()}%"))
+    # P1.4 Enhanced search filters: departure time range, arrival time range, duration filter
+    min_departure = request.args.get('min_departure')
+    max_departure = request.args.get('max_departure')
+    if min_departure:
+        try:
+            query = query.filter(Trip.departure >= datetime.fromisoformat(min_departure))
+        except ValueError:
+            pass
+    if max_departure:
+        try:
+            query = query.filter(Trip.departure <= datetime.fromisoformat(max_departure))
+        except ValueError:
+            pass
+    min_arrival = request.args.get('min_arrival')
+    max_arrival = request.args.get('max_arrival')
+    if min_arrival:
+        try:
+            query = query.filter(Trip.arrival >= datetime.fromisoformat(min_arrival))
+        except ValueError:
+            pass
+    if max_arrival:
+        try:
+            query = query.filter(Trip.arrival <= datetime.fromisoformat(max_arrival))
+        except ValueError:
+            pass
+    duration = request.args.get('duration')
+    if duration:
+        try:
+            dur_minutes = int(duration)
+            from datetime import timedelta
+            query = query.filter(
+                (Trip.arrival - Trip.departure).total_seconds() / 60 >= dur_minutes
+            )
+        except (ValueError, TypeError):
+            pass
     sort = request.args.get('sort', 'departure')
     if sort == 'price':
         query = query.order_by(Trip.fare.asc(), Trip.departure.asc())
