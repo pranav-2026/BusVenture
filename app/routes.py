@@ -582,14 +582,55 @@ def book(trip_id):
         except ValueError as exc:
             flash(str(exc), 'warning')
             return redirect(url_for('passenger.book', trip_id=trip.id, return_trip=return_id))
-        outbound_stop_charge = (
-            (outbound_boarding.extra_charge if outbound_boarding else 0)
-            + (outbound_drop.extra_charge if outbound_drop else 0)
-        )
+        # P2.3 -- Intermediate stop selection (optional)
+        # Allow passengers to select intermediate stops between full route endpoints
+        intermediate_boarding_id = request.form.get('intermediate_boarding_id', type=int)
+        intermediate_drop_id = request.form.get('intermediate_drop_id', type=int)
+        if intermediate_boarding_id and intermediate_drop_id:
+            ob_so = outbound_boarding.stop_order if outbound_boarding else 0
+            od_so = outbound_drop.stop_order if outbound_drop else 999
+            ib_stop = TripStop.query.get(intermediate_boarding_id)
+            id_stop = TripStop.query.get(intermediate_drop_id)
+            if ib_stop and id_stop:
+                ib_so = ib_stop.stop_order
+                id_so = id_stop.stop_order
+                if not (ib_so > ob_so and id_so < od_so):
+                    raise ValueError('Intermediate stops must lie between the full route boarding and dropping points.')
+                outbound_stop_charge = (ib_stop.extra_charge if ib_stop else 0) + (id_stop.extra_charge if id_stop else 0)
+            else:
+                raise ValueError('Invalid intermediate stop selection.')
+        else:
+            outbound_stop_charge = (
+                (outbound_boarding.extra_charge if outbound_boarding else 0)
+                + (outbound_drop.extra_charge if outbound_drop else 0)
+            )
         inbound_stop_charge = (
             (inbound_boarding.extra_charge if inbound_boarding else 0)
             + (inbound_drop.extra_charge if inbound_drop else 0)
         )
+
+        # P2.3 -- Intermediate stop selection for return trip (optional)
+        # Allow passengers to select intermediate stops between full route endpoints
+        intermediate_return_boarding_id = request.form.get('intermediate_return_boarding_id', type=int)
+        intermediate_return_drop_id = request.form.get('intermediate_return_drop_id', type=int)
+        if intermediate_return_boarding_id and intermediate_return_drop_id:
+            ib_so_1 = outbound_boarding.stop_order if outbound_boarding else 0
+            od_so_1 = outbound_drop.stop_order if outbound_drop else 999
+            ib2_stop = TripStop.query.get(intermediate_return_boarding_id) if intermediate_return_boarding_id else None
+            id2_stop = TripStop.query.get(intermediate_return_drop_id) if intermediate_return_drop_id else None
+            if ib2_stop and id2_stop:
+                ib_so_2 = ib2_stop.stop_order
+                id_so_2 = id2_stop.stop_order
+                if not (ib_so_2 > ib_so_1 and id_so_2 < od_so_1):
+                    raise ValueError('Intermediate stops must lie between the full route boarding and dropping points for return trip as well.')
+                inbound_stop_charge = (id2_stop.extra_charge if id2_stop else 0) + (ib2_stop.extra_charge if ib2_stop else 0)
+            else:
+                raise ValueError('Invalid intermediate stop selection for return trip.')
+        else:
+            inbound_stop_charge = (
+                (inbound_boarding.extra_charge if inbound_boarding else 0)
+                + (inbound_drop.extra_charge if inbound_drop else 0)
+            )
         subtotal=(trip.fare+outbound_stop_charge)*len(seats)
         if return_trip:
             subtotal += (return_trip.fare+inbound_stop_charge)*len(return_seats)
@@ -809,6 +850,88 @@ def cancel(booking_id):
         notify(current_user.id,'Booking cancelled',f'{booking.reference} cancelled. Simulated refund: ₹{refund:.2f}.')
         db.session.commit(); flash('Booking cancelled. Refund status is simulated only.', 'success')
     return redirect(url_for('passenger.booking_detail',booking_id=booking.id))
+
+@passenger.route('/reschedule/<int:booking_id>', methods=['GET', 'POST'])
+@role_required('passenger')
+def reschedule_booking(booking_id):
+    """Allow eligible passengers to reschedule their journey."""
+    booking = Booking.query.filter_by(id=booking_id, user_id=current_user.id).first_or_404()
+    # Eligibility: confirmed status, paid payment, departure in the future
+    if booking.status != 'confirmed' or booking.payment_status != 'paid':
+        flash('This booking cannot be rescheduled.', 'warning')
+        return redirect(url_for('passenger.booking_detail', booking_id=booking.id))
+    if booking.trip.departure <= datetime.utcnow():
+        flash('Cannot reschedule a trip that has already departed.', 'warning')
+        return redirect(url_for('passenger.booking_detail', booking_id=booking.id))
+    # Get all available trips on the same route that have open seats
+    from app.models import Trip, SeatHold, BookedSeat
+    base_route_trips = Trip.query.join(Bus).filter(
+        Bus.active.is_(True),
+        Trip.route_id == booking.trip.route_id,
+        Trip.departure > datetime.utcnow(),
+    ).all()
+    # Filter trips that have available seats
+    available_trips = []
+    for trip in base_route_trips:
+        booked_seats = set()
+        for bs in BookedSeat.query.filter_by(trip_id=trip.id).all():
+            booked_seats.add(bs.seat_no)
+        available = 36 - len(booked_seats)
+        if available > 0:
+            available_trips.append(trip)
+    if request.method == 'GET':
+        return render_template('passenger/reschedule.html', booking=booking,
+                               available_trips=available_trips)
+    # POST: process the reschedule request
+    new_trip_id = request.form.get('new_trip_id', type=int)
+    if not new_trip_id or new_trip_id == booking.trip.id:
+        flash('Please select a different trip.', 'warning')
+        return redirect(url_for('passenger.reschedule_booking', booking_id=booking.id))
+    new_trip = Trip.query.get_or_404(new_trip_id)
+    # Check seat availability on the new trip
+    new_booked = set()
+    for bs in BookedSeat.query.filter_by(trip_id=new_trip.id).all():
+        new_booked.add(bs.seat_no)
+    selected_seats = ','.join(s.strip().upper() for s in booking.seats.split(','))
+    new_available = all(s not in new_booked for s in selected_seats.split(','))
+    if not new_available:
+        flash('Selected seats are not available on the new trip.', 'warning')
+        return redirect(url_for('passenger.reschedule_booking', booking_id=booking.id))
+    # Preserve the original booking temporarily, create new booking
+    # Reverse loyalty rewards from original booking
+    reverse_booking_rewards(booking)
+    # Cancel the original booking
+    booking.status = 'cancelled'
+    booking.cancelled_at = datetime.utcnow()
+    # Create a new booking with the same details but new trip
+    new_booking = Booking(
+        reference=ref_code(), user_id=current_user.id, trip_id=new_trip.id,
+        seats=booking.seats, total=booking.total, status='confirmed',
+        payment_status='paid', payment_expires_at=datetime.utcnow() + timedelta(minutes=10),
+        add_ons=booking.add_ons, coupon_code=booking.coupon_code,
+        discount=booking.discount, loyalty_discount=booking.loyalty_discount)
+    db.session.add(new_booking)
+    db.session.flush()
+    # Add booked seats for the new booking
+    for seat in selected_seats.split(','):
+        db.session.add(BookedSeat(trip_id=new_trip.id, seat_no=seat, booking_id=new_booking.id))
+    # Copy stop selections if they exist
+    for ss in booking.stop_selections:
+        db.session.add(BookingStopSelection(
+            booking_id=new_booking.id, direction=ss.direction,
+            boarding_name=ss.boarding_name, boarding_landmark=ss.boarding_landmark,
+            boarding_charge=ss.boarding_charge, drop_name=ss.drop_name,
+            drop_landmark=ss.drop_landmark, drop_charge=ss.drop_charge))
+    # Update loyalty
+    current_user.loyalty_points += booking.loyalty_discount
+    db.session.add(LoyaltyTransaction(user_id=current_user.id, points=-booking.loyalty_discount,
+                                        note=f'Reversed for reschedule {booking.reference}'))
+    # Notify
+    notify(current_user.id, 'Booking rescheduled',
+           f'Your booking {booking.reference} has been rescheduled to trip on {new_trip.departure.strftime("%d %b %Y")}.')
+    db.session.commit()
+    flash('Booking rescheduled successfully. Original booking cancelled; new booking confirmed.', 'success')
+    return redirect(url_for('passenger.booking_detail', booking_id=new_booking.id))
 
 @passenger.route('/ticket/<int:booking_id>.pdf')
 @role_required('passenger')
