@@ -1,5 +1,7 @@
 {% extends 'base.html' %}{% block title %}Choose seats · BusVenture{% endblock %}
 {% macro seat_grid(bus, booked, held, genders, field_name) -%}
+<div class="seat-map-panel"><div class="seat-legend"><span><span class="seat available"></span> Available</span><span><span class="seat selected"></span> Selected</span><span><span class="seat booked"></span> Booked</span><span><span class="seat held"></span> Held</span><span><span class="seat female-seat"></span> Female preference</span></div>
+<div class="bus-map-wrap"><div class="bus-front"><span>FRONT OF BUS</span><div class="steering">◉<small>DRIVER</small></div></div><div class="bus-body">
 <div class="seat-columns">
 {% set cols = ['A','B','C'] if bus.seat_layout == '2+1' else ['A','B','C','D'] %}
 {% set per_row = cols|length %}
@@ -22,16 +24,12 @@
 {% endfor %}
 </div>
 {% endfor %}
-</div>
+</div></div></div></div></div>
 {%- endmacro %}
 {% block content %}
 <div class="page-heading"><div><span class="eyebrow">YOUR JOURNEY · SEAT SELECTION</span><h1>Choose your seats</h1><p>{{ trip.route.source }} → {{ trip.route.destination }} · {{ trip.departure.strftime('%d %b %Y, %I:%M %p') }}</p></div><a class="btn light" href="{{ url_for('main.search') }}">Change bus</a></div>
 <div class="booking-layout seat-booking-layout"><section class="seat-panel">
-<div class="seat-legend"><span><i class="seat available"></i> Available</span><span><i class="seat selected"></i> Selected</span><span><i class="seat booked"></i> Booked</span><span><i class="seat held"></i> Held</span><span><i class="seat female-seat"></i> Female preference</span></div>
-<form method="post" id="seat-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="return_trip" value="{{ return_trip.id if return_trip else '' }}">
-<div class="bus-map-wrap"><div class="bus-front"><span>FRONT OF BUS</span><div class="steering">◉<small>DRIVER</small></div></div><div class="bus-body">
 {{ seat_grid(trip.bus, booked, held, genders, 'seats') }}
-</div></div>
 {% if return_trip %}<div class="return-seat-block"><h3>Return journey seats</h3><p>{{ return_trip.route.source }} → {{ return_trip.route.destination }} · {{ return_trip.departure.strftime('%d %b %Y, %I:%M %p') }}</p>{{ seat_grid(return_trip.bus, return_booked, return_held, return_genders, 'return_seats') }}</div>{% endif %}
 {% if boarding_stops or drop_stops %}<div class="seat-extras"><h3>Outbound boarding & drop points</h3>
 <label>Boarding point<select name="boarding_stop" required>{% for stop in boarding_stops %}<option value="{{ stop.id }}" data-charge="{{ stop.extra_charge }}">{{ stop.name }}{% if stop.landmark %} · {{ stop.landmark }}{% endif %} · +₹{{ '%.2f'|format(stop.extra_charge) }}</option>{% endfor %}</select></label>

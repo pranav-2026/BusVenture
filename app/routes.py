@@ -269,6 +269,53 @@ def search():
         except ValueError: flash('Please choose a valid return date.','warning')
     return render_template('search.html', trips=trips, return_trips=return_trips, source=source, destination=destination, day=day, sort=sort)
 
+
+@main.route('/fare-calendar')
+def fare_calendar():
+    """Calendar-style fare comparison for a route across multiple dates."""
+    source = request.args.get('from', '').strip()
+    destination = request.args.get('to', '').strip()
+    days_ahead = int(request.args.get('days', '7'))
+    if days_ahead < 1 or days_ahead > 30:
+        days_ahead = 7
+
+    calendar = []
+    if source and destination:
+        today = datetime.utcnow().date()
+        for offset in range(days_ahead):
+            day = today + timedelta(days=offset)
+            day_start = datetime.combine(day, datetime.min.time())
+            day_end = day_start + timedelta(days=1)
+            trips = Trip.query.join(Bus).join(BusRoute).filter(
+                Trip.status == 'scheduled',
+                Bus.active.is_(True),
+                BusRoute.source.ilike(f'%{source}%'),
+                BusRoute.destination.ilike(f'%{destination}%'),
+                Trip.departure >= day_start,
+                Trip.departure < day_end,
+            ).order_by(Trip.fare.asc()).all()
+            if trips:
+                calendar.append({
+                    'date': day,
+                    'day_name': day.strftime('%a'),
+                    'fare': min(t.fare for t in trips),
+                    'trip_count': len(trips),
+                    'earliest': min(t.departure for t in trips),
+                })
+            else:
+                calendar.append({
+                    'date': day,
+                    'day_name': day.strftime('%a'),
+                    'fare': None,
+                    'trip_count': 0,
+                    'earliest': None,
+                })
+
+    return render_template('fare_calendar.html',
+                           calendar=calendar, source=source, destination=destination,
+                           days_ahead=days_ahead)
+
+
 @main.route('/compare')
 def compare():
     ids = request.args.getlist('trip') or session.get('compare', [])
@@ -327,7 +374,8 @@ def dashboard():
     expire_pending_bookings(); db.session.commit()
     bookings=Booking.query.filter_by(user_id=current_user.id).order_by(Booking.created_at.desc()).limit(20).all()
     notifications=Notification.query.filter_by(user_id=current_user.id).order_by(Notification.created_at.desc()).limit(10).all()
-    return render_template('passenger/dashboard.html', bookings=bookings, notifications=notifications)
+    now=datetime.utcnow()
+    return render_template('passenger/dashboard.html', bookings=bookings, notifications=notifications, now=now)
 
 @passenger.route('/profile', methods=['GET','POST'])
 @role_required('passenger')

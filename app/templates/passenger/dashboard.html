@@ -1,1 +1,100 @@
-{% extends 'base.html' %}{% block content %}<div class="page-heading"><div><span class="eyebrow">PASSENGER SPACE</span><h1>Hello, {{ current_user.name.split(' ')[0] }}</h1><p>Your journeys and account, all in one place.</p></div><div class="points"><strong>{{ current_user.loyalty_points }}</strong><span>Loyalty points</span></div></div><div class="quick-links"><a href="{{ url_for('passenger.profile') }}">Edit profile</a><a href="{{ url_for('passenger.travellers') }}">Saved travellers</a><a href="{{ url_for('passenger.favourites') }}">Favourite routes</a><a href="{{ url_for('passenger.notifications') }}">Notifications</a><a href="{{ url_for('passenger.loyalty') }}">Rewards & points</a><a href="{{ url_for('passenger.complaint') }}">Help & support</a></div><h2 class="section-title">Your bookings</h2>{% for b in bookings %}<article class="list-row"><div><strong>{{ b.trip.route.source }} → {{ b.trip.route.destination }}{% if b.return_trip %}<span class="muted"> · Return {{ b.return_trip.route.source }} → {{ b.return_trip.route.destination }}</span>{% endif %}</strong><p class="muted small">{{ b.trip.departure.strftime('%d %b %Y · %I:%M %p') }} · {{ b.seats }}</p></div><div><span class="status {{ b.status }}">{{ b.status }}</span><a href="{{ url_for('passenger.booking_detail',booking_id=b.id) }}">View details →</a></div></article>{% else %}<div class="empty">No bookings yet. <a href="{{ url_for('main.search') }}">Find a bus</a>.</div>{% endfor %}<h2 class="section-title">Recent notifications</h2>{% for n in notifications %}<div class="notification {% if not n.read %}unread{% endif %}"><strong>{{ n.title }}</strong><p>{{ n.message }}</p></div>{% else %}<p class="muted">No notifications yet.</p>{% endfor %}{% endblock %}
+{% extends 'base.html' %}{% block content %}<div class="page-heading"><div><span class="eyebrow">PASSENGER SPACE</span><h1>Hello, {{ current_user.name.split(' ')[0] }}</h1><p>Your journeys and account, all in one place.</p></div><div class="points"><strong>{{ current_user.loyalty_points }}</strong><span>Loyalty points</span></div></div><div class="quick-links"><a href="{{ url_for('passenger.profile') }}">Edit profile</a><a href="{{ url_for('passenger.travellers') }}">Saved travellers</a><a href="{{ url_for('passenger.favourites') }}">Favourite routes</a><a href="{{ url_for('passenger.notifications') }}">Notifications</a><a href="{{ url_for('passenger.loyalty') }}">Rewards & points</a><a href="{{ url_for('passenger.complaint') }}">Help & support</a></div>
+
+<h2 class="section-title">Journey history</h2>
+<div class="history-tabs">
+  <button class="history-tab active" data-tab="upcoming">Upcoming</button>
+  <button class="history-tab" data-tab="completed">Completed</button>
+  <button class="history-tab" data-tab="cancelled">Cancelled</button>
+</div>
+
+<section class="history-section active" id="section-upcoming">
+  {% set has_upcoming = false %}
+  {% for b in bookings %}
+    {% if b.status == 'confirmed' and b.trip.departure > now %}
+    {% set has_upcoming = true %}
+    <div class="booking-card info">
+      <div>
+        <div class="ref">{{ b.reference }}</div>
+        <div class="route">{{ b.trip.route.source }} → {{ b.trip.route.destination }}{% if b.return_trip %}<span class="muted small"> · Return {{ b.return_trip.route.source }} → {{ b.return_trip.route.destination }}</span>{% endif %}</div>
+        <p class="meta">{{ b.trip.departure.strftime('%d %b %Y · %I:%M %p') }} · {{ b.seats }}</p>
+        <p class="meta">{{ b.trip.bus.name }} · {{ b.trip.bus.bus_type }} · ₹{{ '%.2f'|format(b.total) }}</p>
+      </div>
+      <div class="actions">
+        <span class="status-badge">{{ b.status }}</span>
+        <a href="{{ url_for('passenger.booking_detail',booking_id=b.id) }}">View details →</a>
+        {% if b.payment_status == 'paid' and b.status == 'confirmed' %}
+        <a class="ticket-link" href="{{ url_for('passenger.ticket_pdf',booking_id=b.id) }}">Download ticket</a>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+  {% endfor %}
+  {% if not has_upcoming %}
+    <p class="muted">No upcoming journeys.</p>
+  {% endif %}
+</section>
+
+<section class="history-section" id="section-completed">
+  {% set has_completed = false %}
+  {% for b in bookings %}
+    {% if b.status == 'confirmed' and b.trip.departure <= now %}
+    {% set has_completed = true %}
+    <div class="booking-card info">
+      <div>
+        <div class="ref">{{ b.reference }}</div>
+        <div class="route">{{ b.trip.route.source }} → {{ b.trip.route.destination }}{% if b.return_trip %}<span class="muted small"> · Return {{ b.return_trip.route.source }} → {{ b.return_trip.route.destination }}</span>{% endif %}</div>
+        <p class="meta">{{ b.trip.departure.strftime('%d %b %Y · %I:%M %p') }} · {{ b.seats }}</p>
+        <p class="meta">{{ b.trip.bus.name }} · {{ b.trip.bus.bus_type }} · ₹{{ '%.2f'|format(b.total) }}</p>
+      </div>
+      <div class="actions">
+        <span class="status-badge">{{ b.status }}</span>
+        <a href="{{ url_for('passenger.booking_detail',booking_id=b.id) }}">View details →</a>
+        {% if b.payment_status == 'paid' %}
+        <a class="ticket-link" href="{{ url_for('passenger.ticket_pdf',booking_id=b.id) }}">Download ticket</a>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+  {% endfor %}
+  {% if not has_completed %}
+    <p class="muted">No completed journeys.</p>
+  {% endif %}
+</section>
+
+<section class="history-section" id="section-cancelled">
+  {% set has_cancelled = false %}
+  {% for b in bookings %}
+    {% if b.status == 'cancelled' %}
+    {% set has_cancelled = true %}
+    <div class="booking-card info">
+      <div>
+        <div class="ref">{{ b.reference }}</div>
+        <div class="route">{{ b.trip.route.source }} → {{ b.trip.route.destination }}{% if b.return_trip %}<span class="muted small"> · Return {{ b.return_trip.route.source }} → {{ b.return_trip.route.destination }}</span>{% endif %}</div>
+        <p class="meta">{{ b.trip.departure.strftime('%d %b %Y · %I:%M %p') }} · {{ b.seats }}</p>
+        <p class="meta">{{ b.trip.bus.name }} · {{ b.trip.bus.bus_type }} · ₹{{ '%.2f'|format(b.total) }}</p>
+      </div>
+      <div class="actions">
+        <span class="status-badge">{{ b.status }}</span>
+        <a href="{{ url_for('passenger.booking_detail',booking_id=b.id) }}">View details →</a>
+      </div>
+    </div>
+    {% endif %}
+  {% endfor %}
+  {% if not has_cancelled %}
+    <p class="muted">No cancelled journeys.</p>
+  {% endif %}
+</section>
+
+<h2 class="section-title">Recent notifications</h2>
+{% for n in notifications %}<div class="notification {% if not n.read %}unread{% endif %}"><strong>{{ n.title }}</strong><p>{{ n.message }}</p></div>{% else %}<p class="muted">No notifications yet.</p>{% endfor %}
+<script>
+document.querySelectorAll('.history-tab').forEach(tab=>{
+  tab.addEventListener('click',()=>{
+    document.querySelectorAll('.history-tab').forEach(t=>{t.classList.remove('active');})
+    document.querySelectorAll('.history-section').forEach(s=>{s.classList.remove('active');})
+    tab.classList.add('active')
+    document.getElementById('section-'+tab.dataset.tab).classList.add('active')
+  })
+})
+</script>
+{% endblock %}
