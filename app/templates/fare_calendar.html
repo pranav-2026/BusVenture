@@ -1,0 +1,61 @@
+{% extends 'base.html' %}{% block title %}Fare calendar · BusVenture{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <span class="eyebrow">FARE COMPARISON</span>
+    <h1>{{ source or 'Any city' }} <span class="muted">→</span> {{ destination or 'Any destination' }}</h1>
+    <p>Compare fares across the next {{ days_ahead }} days for the same route.</p>
+  </div>
+  {% if source and destination %}
+  <a class="btn primary" href="{{ url_for('main.search', **{'from':source,'to':destination}) }}">Search journeys →</a>
+  {% endif %}
+</div>
+
+{% if source and destination %}
+<div class="fare-calendar">
+  <form method="get" action="{{ url_for('main.fare_calendar') }}">
+    <input type="hidden" name="from" value="{{ source }}">
+    <input type="hidden" name="to" value="{{ destination }}">
+    <label>Days ahead</label>
+    <select name="days">
+      <option value="7" {% if days_ahead==7 %}selected{% endif %}>7 days</option>
+      <option value="14" {% if days_ahead==14 %}selected{% endif %}>14 days</option>
+      <option value="30" {% if days_ahead==30 %}selected{% endif %}>30 days</option>
+    </select>
+    <button class="btn primary" type="submit">Refresh</button>
+  </form>
+
+  {% if calendar %}
+  <div class="calendar-grid">
+    {% for day in calendar %}
+    {% if day.trip_count > 0 %}
+    <a href="{{ url_for('main.search', **{'from':source,'to':destination,'date':day.date.isoformat()}) }}" class="calendar-day selected">
+      <span class="day">{{ day.day_name }}</span>
+      <span class="date">{{ day.date.strftime('%d %b') }}</span>
+      <span class="fare">₹{{ '%.0f'|format(day.fare) }}</span>
+      <span class="trip-count">{{ day.trip_count }} trip{{ 's' if day.trip_count != 1 else '' }}</span>
+    </a>
+    {% else %}
+    <div class="calendar-day unavailable">
+      <span class="day">{{ day.day_name }}</span>
+      <span class="date">{{ day.date.strftime('%d %b') }}</span>
+      <span class="fare">—</span>
+      <span class="trip-count">No trips</span>
+    </div>
+    {% endif %}
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty">No trips found for this route in the selected date range.</div>
+  {% endif %}
+</div>
+{% else %}
+<div class="search-panel">
+  <form method="get" action="{{ url_for('main.fare_calendar') }}">
+    <label>From</label><input type="text" name="from" placeholder="Source city" required>
+    <label>To</label><input type="text" name="to" placeholder="Destination city" required>
+    <button class="btn primary" type="submit">View fare calendar</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

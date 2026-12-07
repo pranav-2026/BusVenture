@@ -78,7 +78,7 @@ def create_app(config_class=Config):
                 'seat_layout': "VARCHAR(20) DEFAULT '2+2'",
                 'make': "VARCHAR(80) DEFAULT ''", 'model': "VARCHAR(80) DEFAULT ''",
                 'manufacturing_year': 'INTEGER', 'vehicle_status': "VARCHAR(24) DEFAULT 'active'",
-                'insurance_expiry': 'DATE', 'fitness_expiry': 'DATE', 'permit_expiry': 'DATE',
+                'insurance_expiry': 'DATE', 'fitness_expiry': 'DATE', 'permit_expiry': 'DATE', 'ladies_seats': "TEXT DEFAULT ''"
             },
             'trip': {'driver_id': 'INTEGER REFERENCES driver(id)'}, 
             'review': {
@@ -86,7 +86,7 @@ def create_app(config_class=Config):
                 'ambience_rating': 'INTEGER', 'driver_rating': 'INTEGER',
                 'cleanliness_rating': 'INTEGER', 'punctuality_rating': 'INTEGER'
             },
-            'booking': {'return_trip_id': 'INTEGER REFERENCES trip(id)', 'return_seats': "VARCHAR(200) DEFAULT ''", 'loyalty_discount': 'FLOAT DEFAULT 0', 'payment_expires_at': 'DATETIME'},
+            'booking': {'return_trip_id': 'INTEGER REFERENCES trip(id)', 'return_seats': "VARCHAR(200) DEFAULT ''", 'loyalty_discount': 'FLOAT DEFAULT 0', 'payment_expires_at': 'DATETIME', 'add_ons': "TEXT DEFAULT ''"},
             'booked_seat': {'passenger_gender': "VARCHAR(12) DEFAULT 'unspecified'"},
             'commission_rule': {'operator_id': 'INTEGER REFERENCES user(id)', 'route_id': 'INTEGER REFERENCES bus_route(id)'},
             'audit_log': {'category': "VARCHAR(30) NOT NULL DEFAULT 'general'", 'ip_address': "VARCHAR(64) DEFAULT ''", 'target_type': "VARCHAR(40) DEFAULT ''", 'target_id': "VARCHAR(64) DEFAULT ''", 'before_value': "TEXT DEFAULT ''", 'after_value': "TEXT DEFAULT ''"},

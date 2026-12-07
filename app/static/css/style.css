@@ -160,3 +160,66 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .search-loading .btn.primary::after{content:'';position:absolute;left:50%;top:50%;width:16px;height:16px;margin:-8px 0 0 -8px;border:2px solid var(--red);border-top-color:transparent;border-radius:50%;animation:searchSpin 0.8s linear infinite;}
 @keyframes searchSpin{to{transform:rotate(360deg);}}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0;}
+
+/* --- P1.1 Advanced seat map enhancements --- */
+.seat-map-panel{margin-top:24px}
+.seat-map-panel .seat-legend{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:16px;font-size:13px;align-items:center}
+.seat-map-panel .seat-legend span{display:flex;align-items:center;gap:6px}
+.seat-map-panel .seat-legend .seat{width:20px;height:20px;display:inline-block}
+.seat-map-panel .bus-map-wrap{position:relative}
+.seat-map-panel .seat-columns{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;padding:12px 0}
+.seat-map-panel .seat-row{display:flex;align-items:center;gap:6px;width:100%;justify-content:center;flex-wrap:wrap}
+.seat-map-panel .seat-label{display:flex;align-items:center;gap:4px;cursor:pointer;font-size:11px;font-weight:600}
+.seat-map-panel .seat-label input{appearance:none;width:34px;height:34px;border:2px solid var(--line);border-radius:8px;background:#fff;display:flex;align-items:center;justify-content:center;position:relative;transition:all .15s}
+.seat-map-panel .seat-label input:checked{border-color:var(--red);background:var(--red);color:#fff}
+.seat-map-panel .seat-label input:checked + .seat{color:#fff}
+.seat-map-panel .seat-label input:disabled{cursor:not-allowed;opacity:0.5}
+.seat-map-panel .seat-label input:disabled:checked{border-color:#9aa3ad;background:#9aa3ad}
+.seat-map-panel .seat{width:34px;height:34px;display:flex;align-items:center;justify-content:center;text-align:center;border-radius:6px;font-size:12px;font-weight:700;transition:all .15s}
+.seat-map-panel .seat.available{background:#f8fafc;border:1px solid var(--line);color:var(--muted)}
+.seat-map-panel .seat.available:hover:not(.disabled){background:#eef2f7;border-color:var(--red);cursor:pointer}
+.seat-map-panel .seat.selected{background:var(--red);border-color:var(--red-dark);color:#fff;transform:scale(1.05)}
+.seat-map-panel .seat.booked{background:#e2e8f0;border-color:#94a3b8;color:#64748b;cursor:not-allowed}
+.seat-map-panel .seat.held{background:#f59e0b;border-color:#d97706;color:#fff;opacity:0.7}
+.seat-map-panel .seat.female-seat{position:relative}
+.seat-map-panel .seat.female-seat::after{content:'♀';position:absolute;top:-6px;right:-6px;width:14px;height:14px;background:#c92335;border-radius:50%;color:#fff;font-size:9px;display:flex;align-items:center;justify-content:center;font-style:normal}
+.seat-map-panel .aisle-space{font-size:10px;color:var(--muted);font-weight:700;padding:0 6px}
+.seat-map-panel .seat-row-2-1 .aisle-space{margin:0 14px}
+.seat-map-panel .hold-clock{font-size:12px;font-weight:600;color:var(--red);margin-top:8px}
+.seat-map-panel #seat-message{min-height:1.4em;margin-top:8px}
+.seat-map-panel #seat-message.error-text{color:var(--red-dark);font-weight:600}
+
+/* Fare calendar styles (P1.5) */
+.fare-calendar{margin-top:24px}
+.fare-calendar .calendar-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px}
+.fare-calendar .calendar-day{border:1px solid var(--line);border-radius:12px;padding:14px;text-align:center;background:#fff;cursor:pointer;transition:all .15s}
+.fare-calendar .calendar-day:hover{border-color:var(--red);background:#fef3f4}
+.fare-calendar .calendar-day.selected{border-color:var(--red);background:color-mix(in srgb,var(--red) 8%,white)}
+.fare-calendar .calendar-day.unavailable{opacity:0.5;cursor:not-allowed;background:#f8fafc}
+.fare-calendar .calendar-day .day{font-size:12px;font-weight:600;color:var(--muted)}
+.fare-calendar .calendar-day .date{font-size:16px;font-weight:700;color:var(--ink);margin:4px 0}
+.fare-calendar .calendar-day .fare{font-size:14px;font-weight:700;color:var(--red)}
+.fare-calendar .calendar-day .trip-count{font-size:11px;color:var(--muted);margin-top:4px}
+.fare-calendar .empty{text-align:center;padding:40px;color:var(--muted)}
+
+/* Journey history enhancements (P1.2) */
+.history-tabs{display:flex;gap:8px;margin-bottom:20px;overflow-x:auto;scrollbar-width:none}
+.history-tabs::-webkit-scrollbar{display:none}
+.history-tab{padding:8px 16px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--muted);font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;transition:all .15s}
+.history-tab:hover{border-color:var(--red);color:var(--red)}
+.history-tab.active{border-color:var(--red);background:var(--red);color:#fff}
+.history-section{display:none}
+.history-section.active{display:block}
+.booking-card{border:1px solid var(--line);border-radius:12px;padding:18px;background:#fff;margin-bottom:14px;display:flex;justify-content:space-between;align-items:flex-start}
+.booking-card.info{flex:1}
+.booking-card .ref{font-family:monospace;font-weight:700;color:var(--red);font-size:13px}
+.booking-card .route{font-weight:600;margin:4px 0}
+.booking-card .meta{font-size:13px;color:var(--muted);margin:2px 0}
+.booking-card .actions{display:flex;gap:8px;flex-shrink:0}
+.status-badge{display:inline-block;padding:4px 10px;border-radius:12px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px}
+.status.confirmed .status-badge{background:#dcfce7;color:#166534}
+.status.cancelled .status-badge{background:#fee2e2;color:#991b1b}
+.status.pending .status-badge{background:#fef3c7;color:#92400e}
+.ticket-link{background:var(--red);color:#fff;padding:6px 12px;border-radius:6px;font-size:12px;font-weight:600;text-decoration:none}
+.ticket-link:hover{background:var(--red-dark);text-decoration:none}
+.ticket-link:disabled{opacity:0.5;cursor:not-allowed}

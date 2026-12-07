@@ -34,6 +34,7 @@ class Bus(db.Model):
     insurance_expiry = db.Column(db.Date)
     fitness_expiry = db.Column(db.Date)
     permit_expiry = db.Column(db.Date)
+    ladies_seats = db.Column(db.Text, default='')
     operator = db.relationship('User', backref='buses')
 
 class BusRoute(db.Model):
@@ -77,6 +78,7 @@ class Booking(db.Model):
     return_seats = db.Column(db.String(200), default='')
     loyalty_discount = db.Column(db.Float, default=0)
     payment_expires_at = db.Column(db.DateTime, nullable=True, index=True)
+    add_ons = db.Column(db.Text, default='')
     passenger_names = db.Column(db.Text, default='')
     total = db.Column(db.Float, nullable=False)
     discount = db.Column(db.Float, default=0)
@@ -140,6 +142,7 @@ class Notification(db.Model):
     title = db.Column(db.String(120), nullable=False)
     message = db.Column(db.String(500), nullable=False)
     read = db.Column(db.Boolean, default=False)
+    event = db.Column(db.String(60), default='general')
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 class Review(db.Model):
