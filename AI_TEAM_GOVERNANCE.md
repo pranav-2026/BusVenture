@@ -102,6 +102,25 @@ If the agents cannot directly message or trigger one another in their browser se
 
 ## 5. Implementation and verification requirements
 
+### Mandatory roadmap authority: root-level roadmap.txt
+
+The project owner's tracked root-level `roadmap.txt` on `main` is the single source of truth for product roadmap stages, sequencing, priorities and approved objectives. This rule applies equally to ChatGPT, Cline, Kilo and any repository automation.
+
+**Cline (implementation):**
+- Before planning or coding, fetch/read the latest `main` and read the complete `roadmap.txt`, plus this governance file and the README.
+- Identify the current approved stage and the specific unfinished roadmap objective the task will deliver. Include both in the plan and PR description.
+- Implement only work that directly advances that objective and satisfies its acceptance criteria. Verify the objective is not already implemented before changing code.
+- Do not invent, infer, reorder, skip, merge, rename or expand roadmap stages/objectives. Do not substitute old prompts, README stage labels, stage reports or personal assumptions for the roadmap.
+- If `roadmap.txt` is missing, empty, unclear about the current stage, or conflicts with a higher-priority safety rule, stop and ask the owner for clarification. Do not start speculative work.
+
+**Kilo (independent QA):**
+- Read the same current `main` version of `roadmap.txt` before reviewing a PR.
+- Verify that the PR's stated stage/objective exists in the roadmap, is appropriate for the current stage, and is not an unauthorized scope expansion or stage skip.
+- Check the diff against the roadmap objective and acceptance criteria, and report roadmap misalignment as a finding even if the code appears technically correct.
+- If the roadmap is missing or ambiguous, mark roadmap alignment as BLOCKED; do not assume Cline's interpretation is correct.
+
+**Roadmap changes:** Only the project owner may approve changes to `roadmap.txt`. A proposed roadmap edit must be isolated, explicitly identified in its PR, and must not be treated as approved until the owner merges it. Agents must not change the roadmap as a side effect of feature work.
+
 Before coding, the implementing agent must:
 - read this document and the README;
 - inspect the relevant application code, templates, routes, models, tests, dependencies, configuration, and deployment files;
