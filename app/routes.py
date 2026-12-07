@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, date
 from functools import wraps
 from io import BytesIO
 import secrets, string
+import json
 from urllib.parse import urlparse, urljoin
 from flask import Blueprint, render_template, request, redirect, url_for, flash, abort, session, make_response, current_app
 from flask_login import login_user, logout_user, login_required, current_user
@@ -33,8 +34,8 @@ def role_required(*roles):
     return decorator
 
 
-def notify(user_id, title, message):
-    db.session.add(Notification(user_id=user_id, title=title, message=message))
+def notify(user_id, title, message, event='general'):
+    db.session.add(Notification(user_id=user_id, title=title, message=message, event=event))
 
 
 def csv_safe(value):
@@ -375,6 +376,30 @@ def dashboard():
     bookings=Booking.query.filter_by(user_id=current_user.id).order_by(Booking.created_at.desc()).limit(20).all()
     notifications=Notification.query.filter_by(user_id=current_user.id).order_by(Notification.created_at.desc()).limit(10).all()
     now=datetime.utcnow()
+
+    # P1.3 — Generate journey reminders on-demand (24h and 2h before departure)
+    for b in bookings:
+        if b.status != 'confirmed' or b.payment_status != 'paid':
+            continue
+        if b.trip.departure <= now:
+            continue
+        # Check if reminder already exists for this booking reference
+        exists = Notification.query.filter(
+            Notification.user_id == current_user.id,
+            Notification.event == 'journey_reminder',
+            Notification.message.like(f'%{b.reference}%')
+        ).first()
+        if exists:
+            continue
+        hours_until = (b.trip.departure - now).total_seconds() / 3600
+        if 23 <= hours_until <= 25:
+            notify(current_user.id, 'Journey reminder — 24 hours',
+                   f'Your bus {b.trip.route.source} → {b.trip.route.destination} departs in about 24 hours. Reference: {b.reference}')
+        elif 1 <= hours_until <= 3:
+            notify(current_user.id, 'Journey reminder — 2 hours',
+                   f'Your bus {b.trip.route.source} → {b.trip.route.destination} departs in about 2 hours. Reference: {b.reference}')
+    db.session.commit()
+    notifications=Notification.query.filter_by(user_id=current_user.id).order_by(Notification.created_at.desc()).limit(10).all()
     return render_template('passenger/dashboard.html', bookings=bookings, notifications=notifications, now=now)
 
 @passenger.route('/profile', methods=['GET','POST'])
@@ -568,6 +593,23 @@ def book(trip_id):
         subtotal=(trip.fare+outbound_stop_charge)*len(seats)
         if return_trip:
             subtotal += (return_trip.fare+inbound_stop_charge)*len(return_seats)
+
+        # P2.2 — Add-on services
+        addon_config = PlatformSetting.query.filter_by(key='addon_services').first()
+        addon_services = {}
+        addon_total = 0
+        selected_addons = request.form.getlist('addon')
+        if addon_config:
+            try:
+                addon_services = json.loads(addon_config.value)
+            except Exception:
+                addon_services = {}
+        seat_count = len(seats) + (len(return_seats) if return_trip else 0)
+        for addon_id, addon_info in addon_services.items():
+            if addon_id in selected_addons:
+                addon_total += float(addon_info.get('price', 0)) * seat_count
+        subtotal_with_addons = subtotal + addon_total
+
         if coupon_code:
             coupon=Coupon.query.filter_by(code=coupon_code,active=True).first()
             used=CouponUse.query.filter_by(coupon_id=coupon.id,user_id=current_user.id).count() if coupon else 0
@@ -576,7 +618,7 @@ def book(trip_id):
                 flash('Coupon is invalid, expired or its usage limit has been reached.', 'warning'); return redirect(url_for('passenger.book',trip_id=trip.id,return_trip=return_id))
             discount=min(subtotal*coupon.value/100 if coupon.kind=='percent' else coupon.value, coupon.max_discount, subtotal)
         redeem = request.form.get('redeem_points') == '1'
-        points_discount = min((current_user.loyalty_points // 100) * 10, max(0, subtotal-discount)) if redeem else 0
+        points_discount = min((current_user.loyalty_points // 100) * 10, max(0, subtotal_with_addons-discount)) if redeem else 0
         loyalty_points_used = int(points_discount // 10) * 100
         # Require an unexpired hold owned by this passenger for every selected seat.
         try:
@@ -596,12 +638,14 @@ def book(trip_id):
             profile_by_id={profile.id: profile for profile in selected_profiles}
             selected_profiles=[profile_by_id[profile_id] for profile_id in selected_profile_ids] if selected_profile_ids else []
             names='; '.join(profile.name for profile in selected_profiles) if selected_profiles else request.form.get('passenger_names','').strip()[:1000]
+            addons_json = json.dumps({aid: info for aid, info in addon_services.items() if aid in selected_addons}) if 'addon_services' in locals() else ''
+            addons_json = json.dumps({aid: info for aid, info in addon_services.items() if aid in selected_addons}) if 'addon_services' in locals() else ''
             booking=Booking(reference=ref_code(),user_id=current_user.id,trip_id=trip.id,return_trip_id=return_trip.id if return_trip else None,
                 seats=','.join(seats),return_seats=','.join(return_seats),
                 passenger_names=names,
-                total=round(max(0,subtotal-discount-points_discount),2),
+                total=round(max(0,subtotal_with_addons-discount-points_discount),2),
                 discount=round(discount+points_discount,2),loyalty_discount=points_discount,
-                payment_expires_at=datetime.utcnow()+timedelta(minutes=10),coupon_code=coupon_code)
+                payment_expires_at=datetime.utcnow()+timedelta(minutes=10),coupon_code=coupon_code,add_ons=addons_json)
             db.session.add(booking); db.session.flush()
             save_booking_stop_snapshot(
                 booking, trip, boarding_stop_id, drop_stop_id, 'outbound'
@@ -627,6 +671,14 @@ def book(trip_id):
             db.session.rollback(); flash(str(exc) if isinstance(exc,ValueError) else 'A selected seat was just booked. Please select again.', 'danger'); return redirect(url_for('passenger.book',trip_id=trip.id,return_trip=return_id))
         notify(current_user.id,'Booking created','Your booking is awaiting demo payment.'); db.session.commit()
         return redirect(url_for('passenger.pay',booking_id=booking.id))
+    # P2.2 — Add-on services for template
+    addon_config = PlatformSetting.query.filter_by(key='addon_services').first()
+    addon_services = {}
+    if addon_config:
+        try:
+            addon_services = json.loads(addon_config.value)
+        except Exception:
+            addon_services = {}
     booked,held,genders=trip_seats(trip)
     return_booked,return_held,return_genders=trip_seats(return_trip) if return_trip else (set(),set(),{})
     return render_template('passenger/book.html',trip=trip,booked=booked,held=held,genders=genders,
@@ -635,7 +687,8 @@ def book(trip_id):
         boarding_stops=TripStop.query.filter(TripStop.trip_id==trip.id,TripStop.active.is_(True),TripStop.stop_type.in_(['boarding','both'])).order_by(TripStop.stop_order).all(),
         drop_stops=TripStop.query.filter(TripStop.trip_id==trip.id,TripStop.active.is_(True),TripStop.stop_type.in_(['drop','both'])).order_by(TripStop.stop_order).all(),
         return_boarding_stops=TripStop.query.filter(TripStop.trip_id==return_trip.id,TripStop.active.is_(True),TripStop.stop_type.in_(['boarding','both'])).order_by(TripStop.stop_order).all() if return_trip else [],
-        return_drop_stops=TripStop.query.filter(TripStop.trip_id==return_trip.id,TripStop.active.is_(True),TripStop.stop_type.in_(['drop','both'])).order_by(TripStop.stop_order).all() if return_trip else [])
+        return_drop_stops=TripStop.query.filter(TripStop.trip_id==return_trip.id,TripStop.active.is_(True),TripStop.stop_type.in_(['drop','both'])).order_by(TripStop.stop_order).all() if return_trip else [],
+        addon_services=addon_services)
 
 @passenger.route('/tracking/<int:booking_id>')
 @role_required('passenger')
