@@ -53,7 +53,7 @@ jobs:
           node-version: '22'
 
       - name: Install Cline CLI
-        run: npm install --global cline
+        run: npm install --global cline@1.0.0
 
       - name: Set up Python test dependencies
         uses: actions/setup-python@v5
