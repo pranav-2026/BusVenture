@@ -39,7 +39,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_EVENT_PATH: ${{ github.event_path }}
-          GITHUB_OUTPUT: ${{ github.output }}
           INTAKE_OUTPUT: ${{ runner.temp }}/kilo-intake/manifest.json
         run: node scripts/cline_kilo_intake.mjs
 
