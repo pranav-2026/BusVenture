@@ -53,3 +53,8 @@ Neither Cline nor Kilo may merge, deploy, enable auto-merge, bypass CI/reviews, 
 Use GitHub branches, PRs, reviews, and comments as the durable handoff record. Do not claim another agent was notified, triggered, or completed work unless that action is verified. Report blockers honestly and leave the final approval and merge decision to the project owner.
 
 If these instructions conflict with a higher-priority safety requirement or an explicit owner decision, stop and surface the conflict rather than silently proceeding.
+
+
+## Agent handoff requirements
+
+Before each task, also read docs/AI_TEAM_HANDOFF.md. Cline must update the same PR branch for valid Kilo findings, report the exact new commit SHA and test results, and request a fresh Kilo review. Kilo must state the exact head SHA it reviewed. The owner-mediated handoff is required unless a separately tested and owner-approved automation is documented. A pending Kilo check is not a completed review. No agent may approve, merge, deploy, change production, or modify repository permissions or secrets.
