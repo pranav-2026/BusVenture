@@ -2,8 +2,6 @@ name: BusVenture Autonomous Development
 
 on:
   # CHANGE THIS CRON to change the coding agent schedule (UTC; see docs/intelligence/SCHEDULES.md).
-  schedule:
-    - cron: '30 3 * * 0' # Sunday 09:00 India time
   workflow_dispatch:
 
 concurrency:
