@@ -21,6 +21,8 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+      - name: Test Kilo intake event validation
+        run: node --test scripts/cline_kilo_intake.test.mjs
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
