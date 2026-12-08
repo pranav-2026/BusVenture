@@ -1,0 +1,57 @@
+name: Kilo Review Intake (Fail-Closed)
+
+# Phase 1 only: verify Kilo's review event and save a small manifest.
+# This workflow does NOT run Cline, check out PR code, write branches, or read model keys.
+# It remains disabled unless the owner explicitly enables the repository variable.
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+
+concurrency:
+  group: kilo-intake-${{ github.event.issue.number || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  verify-kilo-event:
+    if: >-
+      github.repository == 'pranav-2026/BusVenture' &&
+      vars.CLINE_KILO_INTAKE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    steps:
+      - name: Check out trusted default-branch workflow code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Verify Kilo identity, PR eligibility and review freshness
+        id: intake
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_EVENT_PATH: ${{ github.event_path }}
+          GITHUB_OUTPUT: ${{ github.output }}
+          INTAKE_OUTPUT: ${{ runner.temp }}/kilo-intake/manifest.json
+        run: node scripts/cline_kilo_intake.mjs
+
+      - name: Save verified manifest for the next implementation stage
+        if: steps.intake.outputs.accepted == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kilo-intake-${{ github.event.issue.number }}-${{ github.event.comment.id }}
+          path: ${{ runner.temp }}/kilo-intake/manifest.json
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Explain that this phase does not invoke Cline
+        if: steps.intake.outputs.accepted == 'true'
+        run: echo "Kilo review event verified. Cline SDK execution and publishing are not implemented or enabled in this phase."
