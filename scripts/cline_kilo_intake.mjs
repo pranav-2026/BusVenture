@@ -7,7 +7,7 @@ const KILO_ID = 240665456;
 const KILO_MARKER = "<!-- kilo-review -->";
 const MAX_COMMENT_BYTES = 30_000;
 
-export function validateIntake({ event, pullRequest, headCommit }) {
+export function isCandidateEvent(event) {\n  const body = event?.comment?.body;\n  return event?.action === "created"\n    && event?.repository?.full_name === EXPECTED_REPOSITORY\n    && event?.comment?.user?.login === KILO_LOGIN\n    && event?.comment?.user?.id === KILO_ID\n    && typeof body === "string"\n    && body.includes(KILO_MARKER)\n    && Buffer.byteLength(body, "utf8") <= MAX_COMMENT_BYTES\n    && Boolean(event?.issue?.pull_request)\n    && Number.isInteger(event?.issue?.number);\n}\n\nexport function validateIntake({ event, pullRequest, headCommit }) {
   const reject = (reason) => ({ accepted: false, reason });
   if (event?.action !== "created") return reject("Only newly created comments are accepted.");
   if (event?.repository?.full_name !== EXPECTED_REPOSITORY) return reject("Unexpected repository.");
@@ -74,7 +74,7 @@ async function main() {
   const number = event?.issue?.number;
   if (repo !== EXPECTED_REPOSITORY || !Number.isInteger(number)) {
     setOutput("accepted", "false");
-    console.log("Intake skipped: event repository or pull request number is invalid.");
+    console.log("Intake skipped: event is not a new, verified Kilo review summary.");
     return;
   }
   const api = `https://api.github.com/repos/${EXPECTED_REPOSITORY}`;
