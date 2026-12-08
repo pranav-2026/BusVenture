@@ -40,8 +40,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/project-guidance"
+          base_sha="${{ github.event.pull_request.base.sha }}"
           for file in AGENTS.md roadmap.md AI_TEAM_GOVERNANCE.md README.md; do
-            git show "origin/main:$file" > "${RUNNER_TEMP}/project-guidance/$file"
+            git show "${base_sha}:$file" > "${RUNNER_TEMP}/project-guidance/$file"
           done
           mkdir -p "$RUNNER_TEMP/cline-correction"
           git rev-parse HEAD > "$RUNNER_TEMP/cline-correction/source-head.txt"
