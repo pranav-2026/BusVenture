@@ -13,6 +13,8 @@ def create_app(config_class=Config):
     login_manager.init_app(app)
     csrf.init_app(app)
     migrate.init_app(app, db)
+    from .better_auth import init_better_auth_app
+    init_better_auth_app(app)
 
     from .models import User
     @login_manager.user_loader
