@@ -61,3 +61,8 @@ Cline must post this checklist in the PR conversation and keep it current:
 - No workflow may approve, merge, enable auto-merge, deploy, alter production or bypass required checks.
 
 Until the complete worker has passed isolated security and end-to-end tests, the owner-mediated handoff remains the approved process.
+
+
+## Model cost policy for the future SDK worker
+
+The owner selected OpenRouter, free models only. The approved route is `openrouter/free`. The worker must never use a paid model, paid fallback, or another provider. If no compatible free model is available or OpenRouter returns a limit/error, stop and leave the PR for the owner-mediated Cline Cloud Agent process. The OpenRouter API key belongs only in a dedicated GitHub Actions secret after the owner reviews the implementation; never paste it into chat or commit it. The worker remains disabled until the owner separately approves activation.
