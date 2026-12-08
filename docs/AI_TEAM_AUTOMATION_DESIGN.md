@@ -74,3 +74,19 @@ Before any correction worker is enabled, the owner must review the implementatio
 - The owner-mediated process in `docs/AI_TEAM_HANDOFF.md` remains the active correction method.
 - The OpenRouter proposal workflow remains manual-only.
 - PR #20 and all application code remain untouched.
+
+
+## 7. Approved model and cost policy — OpenRouter free models only
+
+The owner has selected OpenRouter with a strict free-model-only policy for the Stage B SDK worker.
+
+- Provider ID: `openrouter`.
+- Model ID: `openrouter/free` (OpenRouter's free-model router).
+- The worker must not select a paid model ID, use paid fallback routing, or silently switch providers.
+- If the free router is unavailable, rate-limited, or cannot provide a compatible model/tool-call response, the job must stop safely. It must not retry through a paid model.
+- The worker must use a dedicated Actions secret for the OpenRouter API key. The key is required for API access even when using free models; it must never be committed or exposed to PR code, logs, artifacts, or the agent's custom tools.
+- The worker remains disabled until the owner reviews the implementation, explicitly creates the secret, and separately approves activation.
+
+OpenRouter's free router chooses from currently available free models, so the exact underlying model can change. Free model availability and quality are not guaranteed. OpenRouter currently documents free-model limits of 20 requests per minute and 50 requests per day for the free tier; failed requests may count toward the daily limit. The worker must use a low request/iteration cap and stop on rate limits rather than switch to paid inference.
+
+For clarity, this is a zero-model-spend policy, not a promise of uninterrupted availability. No OpenRouter credits should be purchased for this worker. The model route must be validated in code and in tests so a paid model ID cannot be supplied through an environment override.
