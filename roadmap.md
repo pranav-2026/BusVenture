@@ -10,13 +10,13 @@
 
 ## 1. Product direction and guardrails
 
-BusVenture is a Flask + SQLite bus-booking learning/demo application. The roadmap should improve the passenger booking experience, operator/fleet capabilities, and platform growth in small, reviewable increments.
+BusVenture is a Flask bus-booking learning/demo application. Its current implementation uses SQLite; an owner-approved technical-enablement exception is proposed below to migrate the application to Neon PostgreSQL, Neon Managed Better Auth and Neon Object Storage. The roadmap should improve the passenger booking experience, operator/fleet capabilities, and platform growth in small, reviewable increments.
 
 ### Non-negotiable development principles
 
 1. **Prefer free and open-source solutions.** Do not introduce paid services or APIs without explicit owner approval.
-2. **Keep SQLite for the current stage.** Consider PostgreSQL only when measured concurrency, operational or deployment needs justify the migration.
-3. **Preserve existing authentication and authorization.** Any proposed change to identity, roles or permissions requires explicit owner approval and security review.
+2. **Database direction (approved exception):** Migrate the application database from SQLite to Neon PostgreSQL under the approved technical-enablement exception in Section 7. This supersedes the former SQLite-for-now default for this migration only.
+3. **Authentication direction (approved exception):** Replace the current Flask-Login credential flow with Neon Managed Better Auth, while preserving application roles and enforcing authorization server-side. Follow the security and compatibility requirements in Section 7.
 4. **Keep payments simulated.** Do not add real payment collection or gateway integration without explicit owner approval.
 5. **Maintain backwards compatibility.** Prefer additive changes and preserve existing booking, seat-allocation and ownership guarantees.
 6. **Test every change.** Add focused regression tests and keep the existing suite passing. A 100% coverage target is aspirational, not a reason to write low-value tests or weaken meaningful assertions.
@@ -133,7 +133,33 @@ The supplied project update records these eight items as implemented in PR #11:
 
 ## 7. Technical roadmap and enabling work
 
-These are enabling capabilities, not permission to introduce them automatically. Select them when a product objective requires them and the owner approves the scope.
+### 7.1 Owner-approved technical-enablement exception — Neon migration
+
+**Approval:** The project owner explicitly approved this exception in the BusVenture planning conversation on 8 December 2026. This is an approved direction and scope for implementation; it does not mean implementation, testing, merge or deployment is complete.
+
+**Purpose:** Move the application off its current SQLite database and legacy credential flow to the already provisioned Neon services. The Render-hosted database may start fresh; existing Render database records do not need to be migrated.
+
+**Approved scope:**
+
+1. **Neon PostgreSQL:** Replace the application's SQLite production database configuration with Neon PostgreSQL using SQLAlchemy-compatible connectivity and versioned schema migrations. Keep SQLite only where it remains useful for isolated tests, if supported by the test suite.
+2. **Neon Managed Better Auth:** Use Neon Managed Better Auth for registration, sign-in and identity. Integrate it with the existing Flask application through a documented, server-verified authentication bridge. Map authenticated external identities to application user records; preserve passenger/operator/admin authorization semantics and operator approval requirements. Never trust client-supplied role claims.
+3. **Neon Object Storage:** Store bus photos in the existing private `uploads` bucket using S3-compatible server-side access. Keep credentials in environment secrets, not source control. Use authenticated access or appropriately scoped signed URLs; do not make the bucket public as a shortcut.
+4. **Fresh application data:** Because the owner has confirmed that the Render database can start fresh, do not build a legacy SQLite/Render data import as part of this migration. Provide safe schema initialization/migration instructions and any required initial-admin bootstrap procedure without hardcoding credentials.
+5. **Configuration and operations:** Document required environment variables and setup for local development and Render. Keep secrets out of logs, commits and chat. Ensure `.env.local` and other secret-bearing files are ignored by Git.
+6. **Compatibility:** Review and update models, queries, transaction handling, migrations, uploads, tests and deployment configuration for PostgreSQL and the chosen auth/storage integrations. Avoid unrelated product features or broad refactors.
+
+**Security and delivery guardrails:**
+
+- Existing password hashes from the legacy Flask authentication system are not assumed to be portable to Managed Better Auth. Since the data store starts fresh, new users will register through Better Auth; do not silently create accounts with insecure/default passwords.
+- Keep application roles and privileged actions under trusted server-side control. Verify auth tokens/sessions cryptographically using the provider-supported mechanism, validate issuer/audience/expiry, and prevent account-linking by unverified email alone.
+- Preserve CSRF protections for state-changing browser requests, secure cookie/session settings, ownership checks, booking/seat-allocation invariants and audit behavior.
+- Do not expose Neon database credentials, Better Auth secrets, S3 access keys or signed upload credentials to browser code or repository files.
+- Keep the Object Storage bucket private unless the owner separately approves a public-access design.
+- Add regression and integration tests for database connectivity/configuration, authentication/session bridging, role enforcement, and photo upload/access controls. Report tests actually run; do not claim a deployment or live integration test that was not performed.
+- Work on a feature branch and submit a reviewable PR. AI agents may not merge, change production secrets/settings, or deploy. Only the project owner may approve merges and releases.
+
+**Status tracking:** This exception is **approved for implementation**. Track PostgreSQL migration, Better Auth integration, Object Storage integration, QA, owner review, merge and release as separate states. Do not mark this roadmap item complete until the Definition of Done in Section 9 is satisfied.
+
 
 1. **Database scalability:** Continue with SQLite for now. Evaluate PostgreSQL using measured concurrency and deployment requirements before proposing a migration.
 2. **Background jobs:** Evaluate a lightweight scheduler or a free/open-source queue for reminders, expiry alerts and reports. Account for the current hosting environment and process persistence.
