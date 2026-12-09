@@ -1,17 +1,16 @@
-import json
 import os
 import secrets
-import urllib.request
 from flask import current_app, g, request, abort
 from flask_login import login_user, current_user as flask_current_user
 
-BETTER_AUTH_PUBLIC_KEY = os.environ.get('BETTER_AUTH_PUBLIC_KEY', '')
+BETTER_AUTH_JWKS_URL = os.environ.get('BETTER_AUTH_JWKS_URL', '')
+BETTER_AUTH_ISSUER = os.environ.get('BETTER_AUTH_ISSUER', '')
+BETTER_AUTH_AUDIENCE = os.environ.get('BETTER_AUTH_AUDIENCE', '')
+# Deprecated: the previous invented introspection endpoint is no longer used.
 BETTER_AUTH_VERIFICATION_URL = os.environ.get('BETTER_AUTH_VERIFICATION_URL', '')
-BETTER_AUTH_CLIENT_ID = os.environ.get('BETTER_AUTH_CLIENT_ID', '')
 
 
-def _verification_url_allowed(url):
-    """Require HTTPS for the introspection endpoint (except local dev)."""
+def _https_required(url):
     if not url:
         return False
     if url.startswith('https://'):
@@ -19,45 +18,51 @@ def _verification_url_allowed(url):
     return url.startswith('http://127.0.0.1') or url.startswith('http://localhost')
 
 
-def verify_better_auth_token(token):
-    """Verify a Better Auth token via the provider-configured introspection URL.
+def _decode_jwt(token):
+    """Verify a Better Auth JWT-plugin token locally via JWKS (documented method).
 
-    SECURITY NOTE: production must use the provider-documented verification
-    mechanism (signature/JWKS validation with issuer, audience and expiry).
-    This implementation fails closed when no verification URL is configured
-    and never trusts provider-supplied roles. Do not point
-    BETTER_AUTH_VERIFICATION_URL at an undocumented endpoint in production.
+    Fails closed unless JWKS URL, issuer and audience are all configured.
+    Signature, issuer, audience and expiry are verified by PyJWT; expiry is
+    mandatory (missing exp is rejected by requiring it via options).
     """
-    if not token or not BETTER_AUTH_VERIFICATION_URL:
+    import jwt as pyjwt
+
+    if not (BETTER_AUTH_JWKS_URL and BETTER_AUTH_ISSUER and BETTER_AUTH_AUDIENCE):
+        current_app.logger.error('Better Auth JWT verification not configured (JWKS URL/issuer/audience)')
         return None
-    if not _verification_url_allowed(BETTER_AUTH_VERIFICATION_URL):
-        current_app.logger.error('Better Auth verification URL must use HTTPS')
+    if not _https_required(BETTER_AUTH_JWKS_URL):
+        current_app.logger.error('Better Auth JWKS URL must use HTTPS')
+        return None
+    client = pyjwt.PyJWKClient(BETTER_AUTH_JWKS_URL, cache_keys=True, lifespan=3600)
+    signing_key = client.get_signing_key_from_jwt(token)
+    return pyjwt.decode(
+        token,
+        signing_key,
+        algorithms=['EdDSA', 'ES256', 'ES384', 'ES512', 'RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512'],
+        issuer=BETTER_AUTH_ISSUER,
+        audience=BETTER_AUTH_AUDIENCE,
+        options={'require': ['exp', 'iss', 'aud']},
+    )
+
+
+def verify_better_auth_token(token):
+    """Verify a Better Auth Bearer token and return the mapped app user, or None.
+
+    Only JWT-plugin tokens verified via JWKS are accepted (documented for
+    external services). Session-cookie tokens and opaque OAuth tokens are NOT
+    accepted here; they require the provider's server-side getSession /
+    introspection in the auth service itself, which this Flask app cannot call
+    securely without provider configuration. Fails closed when unconfigured.
+    """
+    if not token:
         return None
     try:
-        verification_data = {'token': token, 'clientId': BETTER_AUTH_CLIENT_ID}
-        verification_json = json.dumps(verification_data).encode('utf-8')
-        req = urllib.request.Request(
-            BETTER_AUTH_VERIFICATION_URL,
-            data=verification_json,
-            headers={'Content-Type': 'application/json'}
-        )
-        with urllib.request.urlopen(req, timeout=10) as response:
-            result = json.loads(response.read().decode('utf-8'))
-        if result.get('valid') and 'user' in result:
-            # Validate expiry/issuer/audience when the provider supplies them.
-            import time as _time
-            exp = result.get('exp') or result.get('expires_at')
-            if exp is not None:
-                try:
-                    if float(exp) < _time.time():
-                        return None
-                except (TypeError, ValueError):
-                    return None
-            iss = result.get('iss') or result.get('issuer')
-            if iss is not None and BETTER_AUTH_VERIFICATION_URL and iss not in BETTER_AUTH_VERIFICATION_URL:
-                current_app.logger.warning('Better Auth issuer mismatch')
-                return None
-            data = result['user']
+        claims = _decode_jwt(token)
+        if claims is not None:
+            if isinstance(claims.get('user'), dict):
+                data = claims['user']
+            else:
+                data = claims
             # Never link or provision an account from an unverified email.
             email = (data.get('email') or '').strip().lower()
             if not email or not data.get('email_verified'):
