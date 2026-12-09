@@ -19,7 +19,10 @@ def create_app(config_class=Config):
     from .models import User
     @login_manager.user_loader
     def load_user(user_id):
-        return db.session.get(User, int(user_id))
+        try:
+            return db.session.get(User, int(user_id))
+        except (TypeError, ValueError):
+            return None
 
     from .routes import main, auth, passenger, operator, admin
     from .features.landing import features
