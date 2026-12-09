@@ -1,0 +1,23 @@
+name: Cline Kilo Correction (Paused)
+
+# The former workflow ran a separate Cline CLI, not the owner's Cline Cloud Agent.
+# It produced an artifact instead of updating the PR and did not guarantee re-review.
+# It also exposed an API key to an agent process operating on untrusted PR code.
+# Keep it inert until a secure, supported integration is designed and tested.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  paused:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Explain the safe manual handoff
+        run: |
+          echo "Automatic Cline correction is intentionally paused."
+          echo "Follow docs/AI_TEAM_HANDOFF.md for the owner-controlled Cline Cloud Agent and Kilo review loop."
+          echo "This workflow does not read secrets, check out PR code, modify branches, or call external agents."

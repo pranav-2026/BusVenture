@@ -392,3 +392,8 @@ KILO RE-REVIEWS|
 ```
 
 **Final rule:** Work autonomously within the assigned scope, but stop at the human approval boundary. Never merge, deploy, bypass a safeguard, or expand permissions on your own.
+
+
+## 11. Owner-controlled agent handoff (2026-12-08)
+
+Follow docs/AI_TEAM_HANDOFF.md as the operational procedure for Cline Cloud Agent and Kilo. The prior GitHub Actions Cline CLI correction workflow is paused because it was a separate process, did not update the PR, and did not guarantee re-review. Do not describe it as an integration with the owner's Cline Cloud Agent. Automatic correction may only be restored after the security and verification requirements in that document are met. The weekly OpenRouter proposal workflow is manual-only until the owner separately approves a schedule. These controls do not grant any agent merge, deployment, production, secrets, billing, or repository-administration authority.
