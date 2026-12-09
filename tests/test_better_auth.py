@@ -30,6 +30,7 @@ def signing_setup(monkeypatch):
     monkeypatch.setattr(ba, "BETTER_AUTH_JWKS_URL", "https://auth.example.test/api/auth/jwks")
     monkeypatch.setattr(ba, "BETTER_AUTH_ISSUER", ISSUER)
     monkeypatch.setattr(ba, "BETTER_AUTH_AUDIENCE", AUDIENCE)
+    monkeypatch.setattr(ba, "BETTER_AUTH_JWT_ALGORITHM", "RS256")
     monkeypatch.setattr(pyjwt, "PyJWKClient", _FakeClient)
     return private_key
 
@@ -148,3 +149,68 @@ def test_neon_config_engine_options(monkeypatch):
     assert cfg.Config.SQLALCHEMY_ENGINE_OPTIONS.get("pool_size") == 5
     monkeypatch.delenv("NEON_DATABASE_URL", raising=False)
     importlib.reload(cfg)
+
+
+def _serve_jwks(jwks_doc):
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = json.dumps(jwks_doc).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, f"http://127.0.0.1:{server.server_address[1]}/api/auth/jwks"
+
+
+def test_real_http_jwks_retrieval_and_kid_selection(app, client, monkeypatch):
+    """Exercise actual JWKS HTTP retrieval and kid-based key selection."""
+    import json as _json  # noqa: F401 (used via globals in _serve_jwks)
+
+    from jwt.algorithms import RSAAlgorithm
+
+    key_a = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    key_b = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    jwk_a = RSAAlgorithm.to_jwk(key_a.public_key(), as_dict=True); jwk_a["kid"] = "kid-a"
+    jwk_b = RSAAlgorithm.to_jwk(key_b.public_key(), as_dict=True); jwk_b["kid"] = "kid-b"
+    server, jwks_url = _serve_jwks({"keys": [jwk_b, jwk_a]})  # wrong order on purpose
+    try:
+        monkeypatch.setattr(ba, "BETTER_AUTH_JWKS_URL", jwks_url)
+        monkeypatch.setattr(ba, "BETTER_AUTH_ISSUER", ISSUER)
+        monkeypatch.setattr(ba, "BETTER_AUTH_AUDIENCE", AUDIENCE)
+        monkeypatch.setattr(ba, "BETTER_AUTH_JWT_ALGORITHM", "RS256")
+        tok = pyjwt.encode(
+            {"iss": ISSUER, "aud": AUDIENCE, "exp": int(time.time()) + 900,
+             "sub": "ba-http-1", "email": "httpjwks@example.com", "email_verified": True,
+             "name": "HTTP JWKS"},
+            key_a, algorithm="RS256", headers={"kid": "kid-a"},
+        )
+        resp = client.get("/passenger/dashboard", headers={"Authorization": f"Bearer {tok}"})
+        assert resp.status_code in (200, 302)
+        from app.models import User
+        user = User.query.filter_by(email="httpjwks@example.com").first()
+        assert user is not None and user.external_subject == "ba-http-1"
+    finally:
+        server.shutdown()
+
+
+def test_second_provider_account_cannot_link_same_email(app, client, signing_setup):
+    tok1 = _token(signing_setup, email="shared@example.com")
+    client.get("/passenger/dashboard", headers={"Authorization": f"Bearer {tok1}"})
+    tok2 = pyjwt.encode(
+        {"iss": ISSUER, "aud": AUDIENCE, "exp": int(time.time()) + 900,
+         "sub": "different-subject", "email": "shared@example.com", "email_verified": True},
+        signing_setup, algorithm="RS256",
+    )
+    assert ba.verify_better_auth_token(tok2) is None

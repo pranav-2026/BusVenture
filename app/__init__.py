@@ -79,6 +79,7 @@ def create_app(config_class=Config):
         from sqlalchemy import inspect, text
         inspector = inspect(db.engine)
         additions = {
+            'user': {'external_subject': "VARCHAR(255)"},
             'bus': {
                 'seat_layout': "VARCHAR(20) DEFAULT '2+2'",
                 'make': "VARCHAR(80) DEFAULT ''", 'model': "VARCHAR(80) DEFAULT ''",
