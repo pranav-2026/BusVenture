@@ -179,7 +179,7 @@ test("isAuthorizedCorrectionPath: worker directory files require explicit author
   // This prevents bypassing the changed-file policy via directory exceptions
   assert.equal(isAuthorizedCorrectionPath(path.resolve(WORKER_DIR, "cline-worker.mjs"), changedFiles), false);
   assert.equal(isAuthorizedCorrectionPath(path.resolve(WORKER_DIR, "tests", "cline-worker.test.mjs"), changedFiles), false);
-  
+
   // But they ARE authorized if explicitly in the changed files set
   const changedFilesWithWorker = new Set([
     path.resolve(WORKER_DIR, "cline-worker.mjs"),
@@ -197,6 +197,80 @@ test("isAuthorizedCorrectionPath: denies other workspace files not in changed se
 });
 
 // ============================================================================
+// Symlink Security Tests
+// ============================================================================
+
+test("symlink: resolveSafeWorkspacePath rejects symlink escapes", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+
+  const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "symlink-test-"));
+  const outsideFile = path.join(tmpDir, "outside.txt");
+  await fs.promises.writeFile(outsideFile, "secret", "utf8");
+
+  const symlinkPath = path.join(ROOT, "test-escape-link.txt");
+
+  try {
+    await fs.promises.symlink(outsideFile, symlinkPath);
+
+    assert.throws(
+      () => resolveSafeWorkspacePath("test-escape-link.txt"),
+      /symlink escape|outside workspace/
+    );
+  } catch (error) {
+    if (error.code !== "EPERM" && error.code !== "EACCES" && !error.message.includes("symlink escape")) {
+      throw error;
+    }
+  } finally {
+    try { await fs.promises.unlink(symlinkPath); } catch {}
+    await fs.promises.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("symlink: isProtectedPath detects symlink to outside workspace", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+
+  const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "symlink-test2-"));
+  const outsideFile = path.join(tmpDir, "secret.txt");
+  await fs.promises.writeFile(outsideFile, "secret", "utf8");
+
+  const symlinkPath = path.join(ROOT, "test-outside-link.txt");
+
+  try {
+    await fs.promises.symlink(outsideFile, symlinkPath);
+
+    assert.equal(isProtectedPath(symlinkPath), true);
+  } catch (error) {
+    if (error.code !== "EPERM" && error.code !== "EACCES") {
+      throw error;
+    }
+  } finally {
+    try { await fs.promises.unlink(symlinkPath); } catch {}
+    await fs.promises.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("symlink: isAuthorizedCorrectionPath rejects symlink escapes", async () => {
+  const fs = await import("node:fs");
+
+  const symlinkPath = path.join(ROOT, "test-auth-link.txt");
+
+  try {
+    await fs.promises.symlink("/etc/passwd", symlinkPath);
+
+    const changedFiles = new Set([symlinkPath]);
+    assert.equal(isAuthorizedCorrectionPath(symlinkPath, changedFiles), false);
+  } catch (error) {
+    if (error.code !== "EPERM" && error.code !== "EACCES") {
+      throw error;
+    }
+  } finally {
+    try { await fs.promises.unlink(symlinkPath); } catch {}
+  }
+});
+
+// ============================================================================
 // Manifest Validation Tests
 // ============================================================================
 
@@ -204,7 +278,7 @@ test("manifest validation: rejects invalid PR numbers", async () => {
   // This would be tested via the intake validation in cline_kilo_intake.mjs
   // We verify the logic here by importing and testing the validation function
   const { validateIntake } = await import("../../scripts/cline_kilo_intake.mjs");
-  
+
   const baseEvent = {
     action: "created",
     repository: { full_name: "pranav-2026/BusVenture" },
@@ -216,21 +290,21 @@ test("manifest validation: rejects invalid PR numbers", async () => {
       user: { login: "kilo-code-bot[bot]", id: 240665456 }
     }
   };
-  
+
   const basePR = {
     state: "open", draft: false, base: { ref: "main" },
     head: { sha: "a".repeat(40), repo: { full_name: "pranav-2026/BusVenture" } },
     user: { login: "pranav-2026" }
   };
-  
+
   const baseCommit = { commit: { committer: { date: "2026-12-08T16:09:00Z" } } };
-  
+
   // Test with missing issue number
   const eventNoNumber = { ...baseEvent, issue: { ...baseEvent.issue, number: null } };
   const resultNoNumber = validateIntake({ event: eventNoNumber, pullRequest: basePR, headCommit: baseCommit });
   assert.equal(resultNoNumber.accepted, false);
   assert.ok(resultNoNumber.reason.includes("pull request"));
-  
+
   // Test with non-integer issue number
   const eventNonInt = { ...baseEvent, issue: { ...baseEvent.issue, number: "not-a-number" } };
   const resultNonInt = validateIntake({ event: eventNonInt, pullRequest: basePR, headCommit: baseCommit });
@@ -239,7 +313,7 @@ test("manifest validation: rejects invalid PR numbers", async () => {
 
 test("manifest validation: rejects missing required fields", async () => {
   const { validateIntake } = await import("../../scripts/cline_kilo_intake.mjs");
-  
+
   const baseEvent = {
     action: "created",
     repository: { full_name: "pranav-2026/BusVenture" },
@@ -251,40 +325,40 @@ test("manifest validation: rejects missing required fields", async () => {
       user: { login: "kilo-code-bot[bot]", id: 240665456 }
     }
   };
-  
+
   const basePR = {
     state: "open", draft: false, base: { ref: "main" },
     head: { sha: "a".repeat(40), repo: { full_name: "pranav-2026/BusVenture" } },
     user: { login: "pranav-2026" }
   };
-  
+
   const baseCommit = { commit: { committer: { date: "2026-12-08T16:09:00Z" } } };
-  
+
   // Missing action
   const eventNoAction = { ...baseEvent };
   delete eventNoAction.action;
   assert.equal(validateIntake({ event: eventNoAction, pullRequest: basePR, headCommit: baseCommit }).accepted, false);
-  
+
   // Missing repository
   const eventNoRepo = { ...baseEvent };
   delete eventNoRepo.repository;
   assert.equal(validateIntake({ event: eventNoRepo, pullRequest: basePR, headCommit: baseCommit }).accepted, false);
-  
+
   // Missing issue
   const eventNoIssue = { ...baseEvent };
   delete eventNoIssue.issue;
   assert.equal(validateIntake({ event: eventNoIssue, pullRequest: basePR, headCommit: baseCommit }).accepted, false);
-  
+
   // Missing comment
   const eventNoComment = { ...baseEvent };
   delete eventNoComment.comment;
   assert.equal(validateIntake({ event: eventNoComment, pullRequest: basePR, headCommit: baseCommit }).accepted, false);
-  
+
   // Missing pull request
   const prMissing = { ...basePR };
   delete prMissing.state;
   assert.equal(validateIntake({ event: baseEvent, pullRequest: prMissing, headCommit: baseCommit }).accepted, false);
-  
+
   // Missing head commit
   const commitMissing = { ...baseCommit };
   delete commitMissing.commit;
@@ -293,7 +367,7 @@ test("manifest validation: rejects missing required fields", async () => {
 
 test("manifest validation: rejects invalid commit SHAs", async () => {
   const { validateIntake } = await import("../../scripts/cline_kilo_intake.mjs");
-  
+
   const baseEvent = {
     action: "created",
     repository: { full_name: "pranav-2026/BusVenture" },
@@ -305,23 +379,23 @@ test("manifest validation: rejects invalid commit SHAs", async () => {
       user: { login: "kilo-code-bot[bot]", id: 240665456 }
     }
   };
-  
+
   const basePR = {
     state: "open", draft: false, base: { ref: "main" },
     head: { sha: "a".repeat(40), repo: { full_name: "pranav-2026/BusVenture" } },
     user: { login: "pranav-2026" }
   };
-  
+
   const baseCommit = { commit: { committer: { date: "2026-12-08T16:09:00Z" } } };
-  
+
   // Invalid SHA - too short
   const prShortSha = { ...basePR, head: { ...basePR.head, sha: "abc" } };
   assert.equal(validateIntake({ event: baseEvent, pullRequest: prShortSha, headCommit: baseCommit }).accepted, false);
-  
+
   // Invalid SHA - non-hex characters
   const prBadSha = { ...basePR, head: { ...basePR.head, sha: "g".repeat(40) } };
   assert.equal(validateIntake({ event: baseEvent, pullRequest: prBadSha, headCommit: baseCommit }).accepted, false);
-  
+
   // Missing SHA
   const prNoSha = { ...basePR, head: { ...basePR.head, sha: undefined } };
   assert.equal(validateIntake({ event: baseEvent, pullRequest: prNoSha, headCommit: baseCommit }).accepted, false);
@@ -334,10 +408,10 @@ test("manifest validation: rejects invalid commit SHAs", async () => {
 test("worker: remains disabled by default (no auto-enable)", async () => {
   // The worker should not have any auto-start mechanism
   // This is verified by checking the worker file has no self-executing code
-  const workerSource = await import("node:fs").then(fs => 
+  const workerSource = await import("node:fs").then(fs =>
     fs.promises.readFile(path.resolve(WORKER_DIR, "cline-worker.mjs"), "utf8")
   );
-  
+
   // Should not contain any auto-execution patterns
   assert.ok(!workerSource.includes("if (import.meta.url"));
   assert.ok(!workerSource.includes("if (process.argv"));
@@ -352,10 +426,10 @@ test("worker: remains disabled by default (no auto-enable)", async () => {
 // ============================================================================
 
 test("AI cannot grant itself human approval: no approval APIs exposed", async () => {
-  const workerSource = await import("node:fs").then(fs => 
+  const workerSource = await import("node:fs").then(fs =>
     fs.promises.readFile(path.resolve(WORKER_DIR, "cline-worker.mjs"), "utf8")
   );
-  
+
   // No approval-related functions should exist
   assert.ok(!workerSource.includes("approve"));
   assert.ok(!workerSource.includes("merge"));
@@ -371,24 +445,24 @@ test("AI cannot grant itself human approval: no approval APIs exposed", async ()
 
 test("safe behavior when OPENROUTER_API_KEY is missing", async () => {
   // The coding agent should fail closed when API key is missing
-  const codingAgentSource = await import("node:fs").then(fs => 
+  const codingAgentSource = await import("node:fs").then(fs =>
     fs.promises.readFile(path.resolve(ROOT, "scripts/coding_agent.py"), "utf8")
   );
-  
+
   // Should check for API key and fail if missing
   assert.ok(codingAgentSource.includes("OPENROUTER_API_KEY"));
-  assert.ok(codingAgentSource.includes("Missing OPENROUTER_API_KEY") || 
+  assert.ok(codingAgentSource.includes("Missing OPENROUTER_API_KEY") ||
             codingAgentSource.includes("not key") ||
             codingAgentSource.includes("raise RuntimeError"));
-  
+
   // The research agent should gracefully handle missing API key
-  const researchAgentSource = await import("node:fs").then(fs => 
+  const researchAgentSource = await import("node:fs").then(fs =>
     fs.promises.readFile(path.resolve(ROOT, "scripts/research_agent.py"), "utf8")
   );
-  
+
   assert.ok(researchAgentSource.includes("OPENROUTER_API_KEY"));
   // Should have fallback behavior
-  assert.ok(researchAgentSource.includes("fallback") || 
+  assert.ok(researchAgentSource.includes("fallback") ||
             researchAgentSource.includes("No AI") ||
             researchAgentSource.includes("optional"));
 });
@@ -398,26 +472,26 @@ test("safe behavior when OPENROUTER_API_KEY is missing", async () => {
 // ============================================================================
 
 test("AI response handling uses only free OpenRouter models", async () => {
-  const codingAgentSource = await import("node:fs").then(fs => 
+  const codingAgentSource = await import("node:fs").then(fs =>
     fs.promises.readFile(path.resolve(ROOT, "scripts/coding_agent.py"), "utf8")
   );
-  
+
   // Should only use free models
   assert.ok(codingAgentSource.includes("openrouter/free"));
-  assert.ok(!codingAgentSource.includes("paid") || 
-            codingAgentSource.includes("free") || 
+  assert.ok(!codingAgentSource.includes("paid") ||
+            codingAgentSource.includes("free") ||
             codingAgentSource.includes("no paid"));
-  
+
   // MODEL_ORDER should only contain free models
   assert.ok(codingAgentSource.includes('MODEL_ORDER = ["openrouter/free"]') ||
             codingAgentSource.includes("MODEL_ORDER = ['openrouter/free']"));
 });
 
 test("research agent uses only free OpenRouter models", async () => {
-  const researchAgentSource = await import("node:fs").then(fs => 
+  const researchAgentSource = await import("node:fs").then(fs =>
     fs.promises.readFile(path.resolve(ROOT, "scripts/research_agent.py"), "utf8")
   );
-  
+
   assert.ok(researchAgentSource.includes("openrouter/free"));
   assert.ok(researchAgentSource.includes("OPENROUTER_MODEL"));
 });
@@ -505,7 +579,7 @@ test("Cline SDK API: types are exported correctly", async () => {
 
 test("intake: accepts valid Kilo review on eligible PR", async () => {
   const { validateIntake } = await import("../../scripts/cline_kilo_intake.mjs");
-  
+
   const now = "2026-12-08T16:10:07Z";
   const event = {
     action: "created",
@@ -524,7 +598,7 @@ test("intake: accepts valid Kilo review on eligible PR", async () => {
     user: { login: "pranav-2026" }
   };
   const headCommit = { commit: { committer: { date: "2026-12-08T16:09:00Z" } } };
-  
+
   const result = validateIntake({ event, pullRequest, headCommit });
   assert.equal(result.accepted, true);
   assert.equal(result.manifest.head_sha, pullRequest.head.sha);
@@ -534,7 +608,7 @@ test("intake: accepts valid Kilo review on eligible PR", async () => {
 
 test("intake: rejects human author", async () => {
   const { validateIntake } = await import("../../scripts/cline_kilo_intake.mjs");
-  
+
   const event = {
     action: "created",
     repository: { full_name: "pranav-2026/BusVenture" },
@@ -552,14 +626,14 @@ test("intake: rejects human author", async () => {
     user: { login: "pranav-2026" }
   };
   const headCommit = { commit: { committer: { date: "2026-12-08T16:09:00Z" } } };
-  
+
   const result = validateIntake({ event, pullRequest, headCommit });
   assert.equal(result.accepted, false);
 });
 
 test("intake: rejects wrong bot ID", async () => {
   const { validateIntake } = await import("../../scripts/cline_kilo_intake.mjs");
-  
+
   const event = {
     action: "created",
     repository: { full_name: "pranav-2026/BusVenture" },
@@ -577,14 +651,14 @@ test("intake: rejects wrong bot ID", async () => {
     user: { login: "pranav-2026" }
   };
   const headCommit = { commit: { committer: { date: "2026-12-08T16:09:00Z" } } };
-  
+
   const result = validateIntake({ event, pullRequest, headCommit });
   assert.equal(result.accepted, false);
 });
 
 test("intake: rejects missing Kilo marker", async () => {
   const { validateIntake } = await import("../../scripts/cline_kilo_intake.mjs");
-  
+
   const event = {
     action: "created",
     repository: { full_name: "pranav-2026/BusVenture" },
@@ -602,14 +676,14 @@ test("intake: rejects missing Kilo marker", async () => {
     user: { login: "pranav-2026" }
   };
   const headCommit = { commit: { committer: { date: "2026-12-08T16:09:00Z" } } };
-  
+
   const result = validateIntake({ event, pullRequest, headCommit });
   assert.equal(result.accepted, false);
 });
 
 test("intake: rejects edited events", async () => {
   const { validateIntake } = await import("../../scripts/cline_kilo_intake.mjs");
-  
+
   const event = {
     action: "edited",
     repository: { full_name: "pranav-2026/BusVenture" },
@@ -627,14 +701,14 @@ test("intake: rejects edited events", async () => {
     user: { login: "pranav-2026" }
   };
   const headCommit = { commit: { committer: { date: "2026-12-08T16:09:00Z" } } };
-  
+
   const result = validateIntake({ event, pullRequest, headCommit });
   assert.equal(result.accepted, false);
 });
 
 test("intake: rejects ordinary issues (not PRs)", async () => {
   const { validateIntake } = await import("../../scripts/cline_kilo_intake.mjs");
-  
+
   const event = {
     action: "created",
     repository: { full_name: "pranav-2026/BusVenture" },
@@ -652,14 +726,14 @@ test("intake: rejects ordinary issues (not PRs)", async () => {
     user: { login: "pranav-2026" }
   };
   const headCommit = { commit: { committer: { date: "2026-12-08T16:09:00Z" } } };
-  
+
   const result = validateIntake({ event, pullRequest, headCommit });
   assert.equal(result.accepted, false);
 });
 
 test("intake: rejects fork PRs", async () => {
   const { validateIntake } = await import("../../scripts/cline_kilo_intake.mjs");
-  
+
   const event = {
     action: "created",
     repository: { full_name: "pranav-2026/BusVenture" },
@@ -677,14 +751,14 @@ test("intake: rejects fork PRs", async () => {
     user: { login: "pranav-2026" }
   };
   const headCommit = { commit: { committer: { date: "2026-12-08T16:09:00Z" } } };
-  
+
   const result = validateIntake({ event, pullRequest, headCommit });
   assert.equal(result.accepted, false);
 });
 
 test("intake: rejects draft PRs", async () => {
   const { validateIntake } = await import("../../scripts/cline_kilo_intake.mjs");
-  
+
   const event = {
     action: "created",
     repository: { full_name: "pranav-2026/BusVenture" },
@@ -702,14 +776,14 @@ test("intake: rejects draft PRs", async () => {
     user: { login: "pranav-2026" }
   };
   const headCommit = { commit: { committer: { date: "2026-12-08T16:09:00Z" } } };
-  
+
   const result = validateIntake({ event, pullRequest, headCommit });
   assert.equal(result.accepted, false);
 });
 
 test("intake: rejects closed PRs", async () => {
   const { validateIntake } = await import("../../scripts/cline_kilo_intake.mjs");
-  
+
   const event = {
     action: "created",
     repository: { full_name: "pranav-2026/BusVenture" },
@@ -727,14 +801,14 @@ test("intake: rejects closed PRs", async () => {
     user: { login: "pranav-2026" }
   };
   const headCommit = { commit: { committer: { date: "2026-12-08T16:09:00Z" } } };
-  
+
   const result = validateIntake({ event, pullRequest, headCommit });
   assert.equal(result.accepted, false);
 });
 
 test("intake: rejects wrong base branch", async () => {
   const { validateIntake } = await import("../../scripts/cline_kilo_intake.mjs");
-  
+
   const event = {
     action: "created",
     repository: { full_name: "pranav-2026/BusVenture" },
@@ -752,14 +826,14 @@ test("intake: rejects wrong base branch", async () => {
     user: { login: "pranav-2026" }
   };
   const headCommit = { commit: { committer: { date: "2026-12-08T16:09:00Z" } } };
-  
+
   const result = validateIntake({ event, pullRequest, headCommit });
   assert.equal(result.accepted, false);
 });
 
 test("intake: rejects stale Kilo summaries", async () => {
   const { validateIntake } = await import("../../scripts/cline_kilo_intake.mjs");
-  
+
   const event = {
     action: "created",
     repository: { full_name: "pranav-2026/BusVenture" },
@@ -777,14 +851,14 @@ test("intake: rejects stale Kilo summaries", async () => {
     user: { login: "pranav-2026" }
   };
   const headCommit = { commit: { committer: { date: "2026-12-08T16:11:00Z" } } }; // Head commit AFTER comment = stale
-  
+
   const result = validateIntake({ event, pullRequest, headCommit });
   assert.equal(result.accepted, false);
 });
 
 test("intake: rejects oversized review summaries", async () => {
   const { validateIntake } = await import("../../scripts/cline_kilo_intake.mjs");
-  
+
   const event = {
     action: "created",
     repository: { full_name: "pranav-2026/BusVenture" },
@@ -802,7 +876,7 @@ test("intake: rejects oversized review summaries", async () => {
     user: { login: "pranav-2026" }
   };
   const headCommit = { commit: { committer: { date: "2026-12-08T16:09:00Z" } } };
-  
+
   const result = validateIntake({ event, pullRequest, headCommit });
   assert.equal(result.accepted, false);
 });

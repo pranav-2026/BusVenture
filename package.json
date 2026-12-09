@@ -22,7 +22,6 @@
     "url": "https://github.com/pranav-2026/BusVenture/issues"
   },
   "homepage": "https://github.com/pranav-2026/BusVenture#readme",
-  "type": "module",
   "dependencies": {
     "@cline/sdk": "^0.2.2"
   }

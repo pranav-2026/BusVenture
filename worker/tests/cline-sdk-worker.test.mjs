@@ -7,16 +7,19 @@ import {
   validateWorkerConfiguration,
   validateCorrectionRequest,
   isWorkerEnabled,
-  getWorkerStatus
+  getWorkerStatus,
+  SECURITY_TOOL_POLICIES,
+  generatePatch,
+  buildCorrectionPrompt
 } from "../cline-sdk-worker.mjs";
-import { getWorkspaceRoot } from "../cline-worker.mjs";
+import { getWorkspaceRoot, isProtectedPath, resolveSafeWorkspacePath } from "../cline-worker.mjs";
 
 const ROOT = process.cwd();
 
 test("worker disabled by default: isWorkerEnabled returns false when env not set", () => {
   const originalEnv = process.env.CLINE_WORKER_ENABLED;
   delete process.env.CLINE_WORKER_ENABLED;
-  
+
   try {
     // Need to re-import to get fresh module state
     // Since WORKER_ENABLED is evaluated at import time, we test the function
@@ -34,7 +37,7 @@ test("worker disabled by default: isWorkerEnabled returns false when env not set
 test("worker validation: throws when disabled", () => {
   const originalEnabled = process.env.CLINE_WORKER_ENABLED;
   process.env.CLINE_WORKER_ENABLED = "false";
-  
+
   try {
     // validateWorkerConfiguration checks WORKER_ENABLED constant
     // which was set at import time. If the module was imported with
@@ -58,16 +61,16 @@ test("worker validation: throws when disabled", () => {
 
 test("worker status: reports configuration without secrets", () => {
   const status = getWorkerStatus();
-  
+
   // Should have expected fields
   assert.ok("enabled" in status);
   assert.ok("model" in status);
   assert.ok("hasApiKey" in status);
   assert.ok("workspaceRoot" in status);
-  
+
   // Model must be openrouter/free only
   assert.equal(status.model, "openrouter/free");
-  
+
   // Should not expose the actual API key
   assert.ok(!("apiKey" in status));
   assert.ok(!JSON.stringify(status).includes("sk-"));
@@ -76,28 +79,28 @@ test("worker status: reports configuration without secrets", () => {
 test("worker status: model is always openrouter/free", () => {
   const status = getWorkerStatus();
   assert.equal(status.model, "openrouter/free");
-  
+
   // Verify no paid models are configured
   const paidPatterns = ["gpt-4", "claude", "anthropic", "openai"];
   for (const pattern of paidPatterns) {
-    assert.ok(!status.model.toLowerCase().includes(pattern), 
+    assert.ok(!status.model.toLowerCase().includes(pattern),
       `Model should not contain paid pattern: ${pattern}`);
   }
 });
 
 test("correction validation: rejects invalid correction objects", () => {
   const prChangedFiles = new Set([path.resolve(ROOT, "scripts", "test.txt")]);
-  
+
   // Null correction
   let result = validateCorrectionRequest(null, prChangedFiles);
   assert.equal(result.valid, false);
   assert.ok(result.errors.length > 0);
-  
+
   // Missing files array
   result = validateCorrectionRequest({}, prChangedFiles);
   assert.equal(result.valid, false);
   assert.ok(result.errors.some(e => e.includes("files array")));
-  
+
   // Empty files array
   result = validateCorrectionRequest({ files: [] }, prChangedFiles);
   assert.equal(result.valid, false);
@@ -106,13 +109,13 @@ test("correction validation: rejects invalid correction objects", () => {
 
 test("correction validation: rejects files without path or content", () => {
   const prChangedFiles = new Set([path.resolve(ROOT, "scripts", "test.txt")]);
-  
+
   // Missing path
   let result = validateCorrectionRequest({
     files: [{ content: "test content" }]
   }, prChangedFiles);
   assert.equal(result.valid, false);
-  
+
   // Missing content
   result = validateCorrectionRequest({
     files: [{ path: "scripts/test.txt" }]
@@ -126,7 +129,7 @@ test("correction validation: rejects protected paths", () => {
     path.resolve(ROOT, ".env"),
     path.resolve(ROOT, ".github", "workflows", "ci.yml")
   ]);
-  
+
   const result = validateCorrectionRequest({
     files: [
       { path: ".git/config", content: "malicious" },
@@ -134,7 +137,7 @@ test("correction validation: rejects protected paths", () => {
       { path: ".github/workflows/ci.yml", content: "malicious workflow" }
     ]
   }, prChangedFiles);
-  
+
   assert.equal(result.valid, false);
   assert.equal(result.unauthorizedFiles.length, 3);
   assert.ok(result.unauthorizedFiles.every(f => f.reason.includes("protected")));
@@ -144,13 +147,13 @@ test("correction validation: rejects files not in PR changed set", () => {
   const prChangedFiles = new Set([
     path.resolve(ROOT, "scripts", "allowed.txt")
   ]);
-  
+
   const result = validateCorrectionRequest({
     files: [
       { path: "scripts/not-allowed.txt", content: "unauthorized" }
     ]
   }, prChangedFiles);
-  
+
   assert.equal(result.valid, false);
   assert.equal(result.unauthorizedFiles.length, 1);
   assert.ok(result.unauthorizedFiles[0].reason.includes("not in PR changed files"));
@@ -159,13 +162,13 @@ test("correction validation: rejects files not in PR changed set", () => {
 test("correction validation: accepts authorized files in PR changed set", () => {
   const testFile = path.resolve(ROOT, "scripts", "test.txt");
   const prChangedFiles = new Set([testFile]);
-  
+
   const result = validateCorrectionRequest({
     files: [
       { path: "scripts/test.txt", content: "corrected content" }
     ]
   }, prChangedFiles);
-  
+
   assert.equal(result.valid, true);
   assert.equal(result.authorizedFiles.length, 1);
   assert.equal(result.authorizedFiles[0].path, "scripts/test.txt");
@@ -176,14 +179,14 @@ test("correction validation: rejects path traversal attempts", () => {
   const prChangedFiles = new Set([
     path.resolve(ROOT, "scripts", "test.txt")
   ]);
-  
+
   const result = validateCorrectionRequest({
     files: [
       { path: "../outside.txt", content: "escape attempt" },
       { path: "scripts/../../etc/passwd", content: "escape attempt" }
     ]
   }, prChangedFiles);
-  
+
   assert.equal(result.valid, false);
   // Both should be unauthorized (protected or not in changed set)
   assert.ok(result.unauthorizedFiles.length > 0);
@@ -191,24 +194,24 @@ test("correction validation: rejects path traversal attempts", () => {
 
 test("correction validation: worker directory requires explicit authorization", () => {
   const workerFile = path.resolve(ROOT, "worker", "cline-worker.mjs");
-  
+
   // Without worker file in changed set - should be rejected
   let result = validateCorrectionRequest({
     files: [
       { path: "worker/cline-worker.mjs", content: "modified worker" }
     ]
   }, new Set([]));
-  
+
   assert.equal(result.valid, false);
   assert.equal(result.unauthorizedFiles.length, 1);
-  
+
   // With worker file in changed set - should be accepted
   result = validateCorrectionRequest({
     files: [
       { path: "worker/cline-worker.mjs", content: "modified worker" }
     ]
   }, new Set([workerFile]));
-  
+
   assert.equal(result.valid, true);
   assert.equal(result.authorizedFiles.length, 1);
 });
@@ -219,22 +222,22 @@ test("security: no shell/Git/network tool exposure", async () => {
     path.resolve(ROOT, "worker", "cline-sdk-worker.mjs"),
     "utf8"
   );
-  
+
   // Should not import child_process (shell execution)
   assert.ok(!workerSource.includes("child_process"));
   assert.ok(!workerSource.includes("execSync"));
   assert.ok(!workerSource.includes("spawnSync"));
   assert.ok(!workerSource.includes("exec("));
-  
+
   // Should not expose Git operations
   assert.ok(!workerSource.includes("git push"));
   assert.ok(!workerSource.includes("git commit"));
   assert.ok(!workerSource.includes("git merge"));
-  
+
   // Should not have unrestricted network access (fetch to arbitrary URLs)
   // Note: Cline SDK handles API calls internally, but worker shouldn't
   // directly fetch arbitrary URLs
-  assert.ok(!workerSource.includes("fetch(") || 
+  assert.ok(!workerSource.includes("fetch(") ||
             workerSource.includes("openrouter")); // Only OpenRouter allowed
 });
 
@@ -244,7 +247,7 @@ test("security: no auto-approval or merge capabilities", async () => {
     path.resolve(ROOT, "worker", "cline-sdk-worker.mjs"),
     "utf8"
   );
-  
+
   // Check for actual code patterns (not comments)
   // Remove comment lines and string literals that explain restrictions
   const lines = workerSource.split("\n");
@@ -253,7 +256,7 @@ test("security: no auto-approval or merge capabilities", async () => {
     // Skip pure comment lines
     if (trimmed.startsWith("//") || trimmed.startsWith("*")) return false;
     // Skip lines in prompt strings that explain restrictions (these are string literals)
-    if (line.includes("NEVER approve") || line.includes("NEVER merge") || 
+    if (line.includes("NEVER approve") || line.includes("NEVER merge") ||
         line.includes("NEVER deploy") || line.includes("human will review") ||
         line.includes("must NEVER") || line.includes("requires human")) {
       return false;
@@ -261,7 +264,7 @@ test("security: no auto-approval or merge capabilities", async () => {
     return true;
   });
   const codeWithoutComments = codeLines.join("\n");
-  
+
   // Should not contain actual approval/merge/deploy function calls or logic
   const forbiddenCodePatterns = [
     "auto-merge",
@@ -274,9 +277,9 @@ test("security: no auto-approval or merge capabilities", async () => {
     ".merge(",
     ".deploy(",
   ];
-  
+
   for (const pattern of forbiddenCodePatterns) {
-    assert.ok(!codeWithoutComments.includes(pattern), 
+    assert.ok(!codeWithoutComments.includes(pattern),
       `Worker code should not contain executable pattern: ${pattern}`);
   }
 });
@@ -287,10 +290,10 @@ test("security: prompt emphasizes human review requirement", async () => {
     path.resolve(ROOT, "worker", "cline-sdk-worker.mjs"),
     "utf8"
   );
-  
+
   // Prompt should mention human review requirements
   assert.ok(workerSource.includes("human") && workerSource.includes("review"));
-  assert.ok(workerSource.includes("NEVER approve") || 
+  assert.ok(workerSource.includes("NEVER approve") ||
             workerSource.includes("never approve") ||
             workerSource.includes("must NEVER"));
 });
@@ -301,19 +304,442 @@ test("Cline SDK integration: createClineWorker uses openrouter/free only", async
     path.resolve(ROOT, "worker", "cline-sdk-worker.mjs"),
     "utf8"
   );
-  
+
   // Should define OPENROUTER_MODEL as openrouter/free
   assert.ok(workerSource.includes('OPENROUTER_MODEL = "openrouter/free"') ||
             workerSource.includes("OPENROUTER_MODEL = 'openrouter/free'"));
-  
+
   // Should use providerId: "openrouter"
   assert.ok(workerSource.includes('providerId: "openrouter"') ||
             workerSource.includes("providerId: 'openrouter'"));
-  
+
   // Should NOT contain paid model names
   const paidModels = ["gpt-4", "claude-3", "claude-opus", "anthropic"];
   for (const model of paidModels) {
-    assert.ok(!workerSource.includes(model), 
+    assert.ok(!workerSource.includes(model),
       `Worker should not reference paid model: ${model}`);
   }
+});
+
+// ============================================================================
+// Security Enforcement Tests (Technical Controls, Not Prompt-Only)
+// ============================================================================
+
+test("security: toolPolicies disable dangerous tools at SDK level", () => {
+  // Verify SECURITY_TOOL_POLICIES disables dangerous tools
+  assert.equal(SECURITY_TOOL_POLICIES.run_commands?.enabled, false, "run_commands must be disabled");
+  assert.equal(SECURITY_TOOL_POLICIES.editor?.enabled, false, "editor must be disabled");
+  assert.equal(SECURITY_TOOL_POLICIES.fetch_web_content?.enabled, false, "fetch_web_content must be disabled");
+  assert.equal(SECURITY_TOOL_POLICIES.spawn_agent?.enabled, false, "spawn_agent must be disabled");
+  assert.equal(SECURITY_TOOL_POLICIES.tasks?.enabled, false, "tasks must be disabled");
+  assert.equal(SECURITY_TOOL_POLICIES.teams?.enabled, false, "teams must be disabled");
+
+  // Verify read-only tools are enabled
+  assert.equal(SECURITY_TOOL_POLICIES.read_files?.enabled, true, "read_files should be enabled");
+  assert.equal(SECURITY_TOOL_POLICIES.search_codebase?.enabled, true, "search_codebase should be enabled");
+});
+
+test("security: getWorkerStatus exposes toolPolicies", () => {
+  const status = getWorkerStatus();
+  assert.ok(status.toolPolicies, "Status should include toolPolicies");
+  assert.equal(status.toolPolicies.run_commands.enabled, false);
+  assert.equal(status.toolPolicies.editor.enabled, false);
+});
+
+test("security: symlink escape detected by isProtectedPath", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+
+  // Create a temp directory outside workspace
+  const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "symlink-test-"));
+  const outsideFile = path.join(tmpDir, "outside.txt");
+  await fs.promises.writeFile(outsideFile, "secret", "utf8");
+
+  // Create a symlink inside workspace pointing outside
+  const workspaceRoot = getWorkspaceRoot();
+  const symlinkPath = path.join(workspaceRoot, "test-symlink-escape.txt");
+
+  try {
+    await fs.promises.symlink(outsideFile, symlinkPath);
+
+    // isProtectedPath should detect this as protected (outside workspace via symlink)
+    const isProtected = isProtectedPath(symlinkPath);
+    assert.equal(isProtected, true, "Symlink to outside workspace should be protected");
+
+    // resolveSafeWorkspacePath should also reject it
+    assert.throws(
+      () => resolveSafeWorkspacePath("test-symlink-escape.txt"),
+      /symlink escape|outside workspace/
+    );
+  } finally {
+    // Cleanup
+    try { await fs.promises.unlink(symlinkPath); } catch {}
+    await fs.promises.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("security: symlink to protected directory detected", async () => {
+  const fs = await import("node:fs");
+
+  const workspaceRoot = getWorkspaceRoot();
+  const gitDir = path.join(workspaceRoot, ".git");
+  const symlinkPath = path.join(workspaceRoot, "test-git-link");
+
+  try {
+    await fs.promises.symlink(gitDir, symlinkPath, "dir");
+
+    // Path through symlink to .git should be protected
+    const protectedPath = path.join(symlinkPath, "config");
+    const isProtected = isProtectedPath(protectedPath);
+    assert.equal(isProtected, true, "Symlink to .git should be protected");
+  } catch (error) {
+    // If .git doesn't exist or symlink fails, skip this test
+    if (error.code === "ENOENT" || error.code === "EEXIST") {
+      // Test skipped - .git not available or symlink exists
+    } else {
+      throw error;
+    }
+  } finally {
+    try { await fs.promises.unlink(symlinkPath); } catch {}
+  }
+});
+
+test("security: correction validation rejects symlink escapes", async () => {
+  const fs = await import("node:fs");
+
+  const workspaceRoot = getWorkspaceRoot();
+  const symlinkPath = path.join(workspaceRoot, "evil-link.txt");
+  const targetPath = "/etc/passwd";
+
+  try {
+    await fs.promises.symlink(targetPath, symlinkPath);
+
+    const prChangedFiles = new Set([symlinkPath]);
+    const result = validateCorrectionRequest({
+      files: [{ path: "evil-link.txt", content: "malicious" }]
+    }, prChangedFiles);
+
+    // Should be rejected because symlink points outside workspace
+    assert.equal(result.valid, false);
+    assert.ok(result.unauthorizedFiles.length > 0);
+  } catch (error) {
+    // If symlink creation fails (permissions), skip
+    if (error.code !== "EPERM" && error.code !== "EACCES") {
+      throw error;
+    }
+  } finally {
+    try { await fs.promises.unlink(symlinkPath); } catch {}
+  }
+});
+
+test("security: file.content included in correction prompt", async () => {
+  const fs = await import("node:fs");
+  const workerSource = await fs.promises.readFile(
+    path.resolve(ROOT, "worker", "cline-sdk-worker.mjs"),
+    "utf8"
+  );
+
+  // buildCorrectionPrompt should include file contents
+  assert.ok(workerSource.includes("f.content") || workerSource.includes("file.content"),
+    "Prompt builder should include file.content");
+  assert.ok(workerSource.includes("fileSections"),
+    "Prompt should construct file sections with contents");
+});
+
+test("security: session created only after validation passes", async () => {
+  const fs = await import("node:fs");
+  const workerSource = await fs.promises.readFile(
+    path.resolve(ROOT, "worker", "cline-sdk-worker.mjs"),
+    "utf8"
+  );
+
+  // Find processCorrection function and verify order:
+  // 1. validateWorkerConfiguration
+  // 2. validateCorrectionRequest
+  // 3. createIsolatedWorkspace
+  // 4. ClineCore.create / cline.start
+  const processCorrectionStart = workerSource.indexOf("export async function processCorrection");
+  const validateConfigPos = workerSource.indexOf("validateWorkerConfiguration()", processCorrectionStart);
+  const validateCorrectionPos = workerSource.indexOf("validateCorrectionRequest(", processCorrectionStart);
+  const createWorkspacePos = workerSource.indexOf("createIsolatedWorkspace", processCorrectionStart);
+  const clineCreatePos = workerSource.indexOf("ClineCore.create", processCorrectionStart);
+  const clineStartPos = workerSource.indexOf("cline.start(", processCorrectionStart);
+
+  assert.ok(validateConfigPos > processCorrectionStart, "Should validate config first");
+  assert.ok(validateCorrectionPos > validateConfigPos, "Should validate correction second");
+  assert.ok(createWorkspacePos > validateCorrectionPos, "Should create isolated workspace after validation");
+  assert.ok(clineStartPos > createWorkspacePos, "Should start session only after workspace setup");
+});
+
+test("security: subscribe happens before session start (race fix)", async () => {
+  const fs = await import("node:fs");
+  const workerSource = await fs.promises.readFile(
+    path.resolve(ROOT, "worker", "cline-sdk-worker.mjs"),
+    "utf8"
+  );
+
+  const processCorrectionStart = workerSource.indexOf("export async function processCorrection");
+  const subscribePos = workerSource.indexOf("cline.subscribe(", processCorrectionStart);
+  const startPos = workerSource.indexOf("cline.start(", processCorrectionStart);
+
+  assert.ok(subscribePos > 0, "Should subscribe to events");
+  assert.ok(startPos > 0, "Should start session");
+  assert.ok(subscribePos < startPos,
+    "Subscribe must happen BEFORE start to avoid race condition where session_ended fires before listener is attached");
+});
+
+test("security: isolated workspace used, live tree not modified", async () => {
+  const fs = await import("node:fs");
+  const workerSource = await fs.promises.readFile(
+    path.resolve(ROOT, "worker", "cline-sdk-worker.mjs"),
+    "utf8"
+  );
+
+  // Should create isolated workspace
+  assert.ok(workerSource.includes("createIsolatedWorkspace"),
+    "Should create isolated workspace");
+  assert.ok(workerSource.includes("isolatedRoot"),
+    "Should use isolated root");
+
+  // Should generate patch, not apply directly
+  assert.ok(workerSource.includes("generatePatch"),
+    "Should generate patch for review");
+  assert.ok(workerSource.includes("requiresHumanReview: true"),
+    "Should require human review");
+
+  // Should NOT directly write to workspace files
+  // (editor tool is disabled, and we don't use fs.writeFile on workspace files in processCorrection)
+  const processCorrectionSection = workerSource.substring(
+    workerSource.indexOf("export async function processCorrection"),
+    workerSource.indexOf("export async function processCorrection") + 3000
+  );
+  // Filter out comments
+  const codeOnly = processCorrectionSection
+    .split("\n")
+    .filter(line => !line.trim().startsWith("//") && !line.trim().startsWith("*"))
+    .join("\n");
+
+  assert.ok(!codeOnly.includes("fs.writeFile") || codeOnly.includes("isolatedRoot"),
+    "Should not write directly to live workspace");
+});
+
+// ============================================================================
+// Mocked SDK Lifecycle Tests (behavior, not source-text assertions)
+// ============================================================================
+//
+// WORKER_ENABLED is captured at module load, so these tests import a fresh
+// copy of the worker module (cache-busting query) with the mock env set,
+// and restore the env afterwards. The SDK client itself is replaced via
+// the clineFactory hook - no network or real model call occurs.
+
+function setMockWorkerEnv() {
+  const prevEnabled = process.env.CLINE_WORKER_ENABLED;
+  const prevKey = process.env.OPENROUTER_API_KEY;
+  process.env.CLINE_WORKER_ENABLED = "true";
+  process.env.OPENROUTER_API_KEY = "mock-test-key-not-real";
+  return () => {
+    if (prevEnabled === undefined) delete process.env.CLINE_WORKER_ENABLED;
+    else process.env.CLINE_WORKER_ENABLED = prevEnabled;
+    if (prevKey === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = prevKey;
+  };
+}
+
+function createMockCline({ emitOnStart = null } = {}) {
+  const calls = [];
+  const captured = {};
+  let listener = null;
+  const mock = {
+    subscribe(fn) {
+      calls.push("subscribe");
+      listener = fn;
+      return () => { calls.push("unsubscribe"); };
+    },
+    async start(input) {
+      calls.push("start");
+      captured.startInput = input;
+      captured.isolatedRoot = input.config?.workspaceRoot;
+      if (emitOnStart && listener) {
+        for (const event of emitOnStart) listener(event);
+      }
+      return { sessionId: "mock-1" };
+    },
+    async stop(id) { calls.push(`stop:${id}`); },
+    async abort(id) { calls.push(`abort:${id}`); },
+    async dispose() { calls.push("dispose"); },
+  };
+  const clineFactory = async (opts) => {
+    calls.push("create");
+    captured.createOptions = opts;
+    return mock;
+  };
+  return { mock, clineFactory, calls, captured };
+}
+
+function mockCorrectionFixture() {
+  const relPath = "worker/cline-worker.mjs";
+  const absPath = path.resolve(ROOT, relPath);
+  return {
+    correction: {
+      prNumber: 25,
+      description: "Fix the thing",
+      files: [{ path: relPath, content: "MOCK_PROMPT_MARKER_12345" }],
+    },
+    changed: new Set([absPath]),
+    relPath,
+    absPath,
+  };
+}
+
+test("mocked SDK: subscribe-before-start, ended-during-start race, prompt + policies, cleanup", async () => {
+  const fs = await import("node:fs");
+  const restore = setMockWorkerEnv();
+  const { correction, changed, absPath } = mockCorrectionFixture();
+  const liveBefore = await fs.promises.readFile(absPath, "utf8");
+  try {
+    const mod = await import("../cline-sdk-worker.mjs?mock=success1");
+    const { clineFactory, calls, captured } = createMockCline({
+      emitOnStart: [
+        // Fired synchronously inside start(), before start() resolves and
+        // before the caller knows the sessionId - the race condition.
+        { type: "chunk", payload: { sessionId: "mock-1", stream: "agent", chunk: "PROPOSED_DIFF_TEXT" } },
+        { type: "ended", payload: { sessionId: "mock-1", reason: "completed" } },
+      ],
+    });
+
+    const result = await mod.processCorrection(correction, changed, { clineFactory, timeoutMs: 5000 });
+
+    assert.equal(result.status, "completed");
+    assert.equal(result.sessionId, "mock-1");
+    assert.equal(result.requiresHumanReview, true);
+    assert.ok(result.modelResponse.includes("PROPOSED_DIFF_TEXT"),
+      "Agent response text should be returned for human review");
+    assert.equal(result.patch, "", "Mock made no file writes, so filesystem patch must be empty");
+
+    // Call order: create -> subscribe -> start, then unsubscribe/dispose in cleanup
+    assert.ok(calls.indexOf("subscribe") > calls.indexOf("create"));
+    assert.ok(calls.indexOf("start") > calls.indexOf("subscribe"),
+      "Subscribe must happen before start");
+    assert.ok(calls.includes("unsubscribe"));
+    assert.ok(calls.includes("dispose"));
+
+    // Prompt carries file.content; prompt is StartSessionInput.prompt
+    assert.ok(captured.startInput.prompt.includes("MOCK_PROMPT_MARKER_12345"));
+    assert.ok(captured.startInput.prompt.includes("worker/cline-worker.mjs"));
+
+    // Technical enforcement passed at both SDK levels
+    assert.equal(captured.startInput.toolPolicies.run_commands.enabled, false);
+    assert.equal(captured.startInput.toolPolicies.editor.enabled, false);
+    assert.equal(captured.createOptions.toolPolicies.editor.enabled, false);
+    assert.equal(captured.startInput.config.enableSpawnAgent, false);
+    assert.equal(captured.startInput.config.enableAgentTeams, false);
+    assert.equal(captured.startInput.config.modelId, "openrouter/free");
+
+    // Isolated workspace was used and has been cleaned up; live tree untouched
+    assert.ok(captured.isolatedRoot && captured.isolatedRoot !== ROOT);
+    assert.equal(fs.existsSync(captured.isolatedRoot), false,
+      "Isolated workspace must be cleaned up");
+    assert.equal(await fs.promises.readFile(absPath, "utf8"), liveBefore,
+      "Live working tree file must not be modified");
+  } finally {
+    restore();
+  }
+});
+
+test("mocked SDK: timeout stops the session and cleans up", async () => {
+  const restore = setMockWorkerEnv();
+  const { correction, changed } = mockCorrectionFixture();
+  try {
+    const mod = await import("../cline-sdk-worker.mjs?mock=timeout1");
+    const { clineFactory, calls } = createMockCline({ emitOnStart: null });
+
+    const result = await mod.processCorrection(correction, changed, { clineFactory, timeoutMs: 50 });
+
+    assert.equal(result.status, "timeout");
+    assert.equal(result.sessionId, "mock-1");
+    assert.ok(calls.includes("stop:mock-1"), "Timeout must stop (terminate) the session");
+    assert.ok(calls.includes("dispose"), "SDK client must be disposed on timeout");
+    assert.ok(calls.includes("unsubscribe"));
+  } finally {
+    restore();
+  }
+});
+
+test("mocked SDK: agent_error returns failed status and cleans up", async () => {
+  const restore = setMockWorkerEnv();
+  const { correction, changed } = mockCorrectionFixture();
+  try {
+    const mod = await import("../cline-sdk-worker.mjs?mock=error1");
+    const { clineFactory, calls } = createMockCline({
+      emitOnStart: [
+        { type: "hook", payload: { sessionId: "mock-1", hookEventName: "agent_error" } },
+      ],
+    });
+
+    const result = await mod.processCorrection(correction, changed, { clineFactory, timeoutMs: 5000 });
+
+    assert.equal(result.status, "failed");
+    assert.ok(result.error && result.error.includes("agent_error"));
+    assert.ok(calls.includes("dispose"));
+  } finally {
+    restore();
+  }
+});
+
+test("mocked SDK: invalid correction is rejected before any session is created", async () => {
+  const restore = setMockWorkerEnv();
+  try {
+    const mod = await import("../cline-sdk-worker.mjs?mock=validation1");
+    let factoryCalls = 0;
+    const clineFactory = async () => {
+      factoryCalls++;
+      throw new Error("factory must not be called for invalid corrections");
+    };
+
+    const result = await mod.processCorrection(
+      { prNumber: 25, description: "x", files: [{ path: "app/models.py", content: "x" }] },
+      new Set(), // file not in PR changed set
+      { clineFactory, timeoutMs: 1000 }
+    );
+
+    assert.equal(result.status, "rejected");
+    assert.equal(factoryCalls, 0, "No Cline session/client may be created before validation passes");
+  } finally {
+    restore();
+  }
+});
+
+test("generatePatch: pure-JS unified diff of changed isolated file", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const srcDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "patch-src-"));
+  const isoDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "patch-iso-"));
+  try {
+    await fs.promises.writeFile(path.join(srcDir, "f.txt"), "alpha\nbeta\ngamma\n", "utf8");
+    await fs.promises.writeFile(path.join(isoDir, "f.txt"), "alpha\nBETA\ngamma\n", "utf8");
+
+    const patch = await generatePatch(srcDir, isoDir, ["f.txt"]);
+    assert.ok(patch.includes("--- a/f.txt"));
+    assert.ok(patch.includes("+++ b/f.txt"));
+    assert.ok(patch.includes("-beta"));
+    assert.ok(patch.includes("+BETA"));
+    assert.ok(patch.includes(" alpha"));
+
+    // Identical files produce no patch
+    assert.equal(await generatePatch(srcDir, srcDir, ["f.txt"]), "");
+  } finally {
+    await fs.promises.rm(srcDir, { recursive: true, force: true });
+    await fs.promises.rm(isoDir, { recursive: true, force: true });
+  }
+});
+
+test("buildCorrectionPrompt: includes file.content and human-review wording", () => {
+  const prompt = buildCorrectionPrompt(
+    { prNumber: 25, description: "Fix the bug" },
+    [{ path: "app/routes.py", content: "UNIQUE_CONTENT_MARKER" }]
+  );
+  assert.ok(prompt.includes("UNIQUE_CONTENT_MARKER"));
+  assert.ok(prompt.includes("app/routes.py"));
+  assert.ok(prompt.includes("Fix the bug"));
+  assert.ok(prompt.includes("human"));
 });
