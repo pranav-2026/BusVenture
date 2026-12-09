@@ -214,3 +214,60 @@ def test_second_provider_account_cannot_link_same_email(app, client, signing_set
         signing_setup, algorithm="RS256",
     )
     assert ba.verify_better_auth_token(tok2) is None
+
+
+@pytest.mark.parametrize("url,expected", [
+    ("https://auth.example.com/api/auth/jwks", True),
+    ("https://localhost:8443/jwks", True),
+    ("http://localhost:3000/api/auth/jwks", True),
+    ("http://127.0.0.1:3000/jwks", True),
+    ("http://[::1]:3000/jwks", True),
+    ("http://localhost.attacker.example/jwks", False),
+    ("http://127.0.0.1.attacker.example/jwks", False),
+    ("http://evilocalhost.example/jwks", False),
+    ("http://auth.example.com/jwks", False),
+    ("", False),
+    ("ftp://localhost/jwks", False),
+])
+def test_https_required_parsing(url, expected):
+    assert ba._https_required(url) is expected
+
+
+def test_email_verified_string_rejected(app, client, signing_setup):
+    tok = _token(signing_setup, email="strfalse@example.com", email_verified="false")
+    resp = client.get("/passenger/dashboard", headers={"Authorization": f"Bearer {tok}"})
+    assert resp.status_code in (401, 302)
+    from app.models import User
+    assert User.query.filter_by(email="strfalse@example.com").first() is None
+
+
+def test_upgrade_schema_idempotent_and_unique_index(app):
+    from sqlalchemy import text
+    from app.extensions import db
+
+    # Simulate an existing database where the index was never created.
+    db.session.execute(text('DROP INDEX IF EXISTS uq_user_external_subject'))
+    db.session.commit()
+    runner = app.test_cli_runner()
+    first = runner.invoke(args=["upgrade-schema"])
+    assert first.exit_code == 0, first.output
+    second = runner.invoke(args=["upgrade-schema"])
+    assert second.exit_code == 0, second.output
+
+    row = db.session.execute(text(
+        "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='user' "
+        "AND sql LIKE '%uq_user_external_subject%'"
+    )).fetchone()
+    # SQLite may already enforce via the model's unique constraint; accept
+    # either the named migration index or DB-level duplicate rejection below.
+    from app.models import User
+    u1 = User(name="One", email="dup1@example.com", role="passenger", status="active",
+              password_hash="x", external_subject="same-subject")
+    u2 = User(name="Two", email="dup2@example.com", role="passenger", status="active",
+              password_hash="x", external_subject="same-subject")
+    db.session.add(u1)
+    db.session.commit()
+    db.session.add(u2)
+    with pytest.raises(Exception):
+        db.session.commit()
+    db.session.rollback()

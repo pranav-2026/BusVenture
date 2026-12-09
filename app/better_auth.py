@@ -15,11 +15,22 @@ BETTER_AUTH_VERIFICATION_URL = os.environ.get('BETTER_AUTH_VERIFICATION_URL', ''
 
 
 def _https_required(url):
+    """Allow HTTPS anywhere; allow HTTP only for exact loopback hosts."""
+    from urllib.parse import urlparse
+
     if not url:
         return False
-    if url.startswith('https://'):
-        return True
-    return url.startswith('http://127.0.0.1') or url.startswith('http://localhost')
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    scheme = (parsed.scheme or '').lower()
+    host = (parsed.hostname or '').lower()
+    if scheme == 'https':
+        return bool(host)
+    if scheme == 'http':
+        return host in ('localhost', '127.0.0.1', '::1')
+    return False
 
 
 def _decode_jwt(token):
@@ -73,7 +84,7 @@ def verify_better_auth_token(token):
             subject = str(claims.get('sub') or data.get('id') or data.get('sub') or '').strip()
             # Never link or provision an account from an unverified email.
             email = (data.get('email') or '').strip().lower()
-            if not subject or not email or not data.get('email_verified'):
+            if not subject or not email or data.get('email_verified') is not True:
                 current_app.logger.warning('Better Auth identity rejected: missing subject or unverified email')
                 return None
             from .models import User
