@@ -274,3 +274,27 @@ def test_upgrade_schema_idempotent_and_unique_index(app):
     with pytest.raises(Exception):
         db.session.commit()
     db.session.rollback()
+
+
+def test_local_account_not_silently_linked_by_email(app, client, signing_setup):
+    """A pre-existing local password account must not be auto-linked by email.
+
+    Regression: provider-verified email alone is insufficient to merge a
+    local account; explicit linking is required (not yet implemented).
+    """
+    from app.extensions import db
+    from app.models import User
+
+    local = User(name="Local User", email="localonly@example.com",
+                 role="passenger", status="active")
+    local.set_password("password12345")
+    db.session.add(local)
+    db.session.commit()
+    local_id = local.id
+
+    tok = _token(signing_setup, email="localonly@example.com")
+    resp = client.get("/passenger/dashboard", headers={"Authorization": f"Bearer {tok}"})
+    assert resp.status_code in (401, 302)
+    db.session.expire_all()
+    refreshed = db.session.get(User, local_id)
+    assert refreshed.external_subject is None  # not linked

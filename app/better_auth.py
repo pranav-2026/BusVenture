@@ -101,14 +101,16 @@ def verify_better_auth_token(token):
                     # A different provider account already owns this email.
                     current_app.logger.warning('Better Auth linking conflict: email bound to another subject')
                     return None
-                # First-time link of a pre-existing (e.g. local) account.
-                by_email.external_subject = subject
-                try:
-                    db.session.commit()
-                except Exception:
-                    db.session.rollback()
-                    raise
-                return by_email
+                # Pre-existing local (password) account with the same email:
+                # do NOT silently link on email alone. Email match is not
+                # proof the local account holder consents to the merge;
+                # linking requires an explicit, authenticated process
+                # (authenticated local user confirming the provider link,
+                # or an owner/admin-approved merge) — not implemented here.
+                current_app.logger.warning(
+                    'Better Auth linking refused: pre-existing local account requires explicit linking process'
+                )
+                return None
             # Role/status are NEVER taken from the identity provider payload:
             # default to passenger; operator/admin require server-side approval.
             user = User(
