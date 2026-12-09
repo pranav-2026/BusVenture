@@ -254,12 +254,15 @@ def test_upgrade_schema_idempotent_and_unique_index(app):
     second = runner.invoke(args=["upgrade-schema"])
     assert second.exit_code == 0, second.output
 
-    row = db.session.execute(text(
-        "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='user' "
-        "AND sql LIKE '%uq_user_external_subject%'"
-    )).fetchone()
-    # SQLite may already enforce via the model's unique constraint; accept
-    # either the named migration index or DB-level duplicate rejection below.
+    # Portable assertion via SQLAlchemy inspector (works on SQLite/PostgreSQL):
+    # the migration must have created a UNIQUE index with this exact name.
+    from sqlalchemy import inspect as sa_inspect
+
+    indexes = sa_inspect(db.engine).get_indexes("user")
+    idx = next((i for i in indexes if i["name"] == "uq_user_external_subject"), None)
+    assert idx is not None, f"migration index missing; found: {[i['name'] for i in indexes]}"
+    assert idx["unique"] in (True, 1)  # SQLite inspector returns 1
+    assert idx["column_names"] == ["external_subject"]
     from app.models import User
     u1 = User(name="One", email="dup1@example.com", role="passenger", status="active",
               password_hash="x", external_subject="same-subject")
