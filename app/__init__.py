@@ -103,7 +103,9 @@ def create_app(config_class=Config):
             existing = {column['name'] for column in inspector.get_columns(table)}
             for name, definition in columns.items():
                 if name not in existing:
-                    db.session.execute(text(f'ALTER TABLE {table} ADD COLUMN {name} {definition}'))
+                    # Quote the table identifier: "user" is a reserved word in
+                    # PostgreSQL, so unquoted ALTER TABLE user would fail there.
+                    db.session.execute(text(f'ALTER TABLE "{table}" ADD COLUMN {name} {definition}'))
 
         # Older SQLite databases may predate the SeatHold table-level unique
         # constraint. Remove expired rows and resolve any legacy duplicate rows
