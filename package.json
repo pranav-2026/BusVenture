@@ -8,7 +8,7 @@
     "test": "tests"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test worker/tests/cline-worker.test.mjs scripts/cline_kilo_intake.test.mjs"
   },
   "repository": {
     "type": "git",
@@ -22,6 +22,7 @@
     "url": "https://github.com/pranav-2026/BusVenture/issues"
   },
   "homepage": "https://github.com/pranav-2026/BusVenture#readme",
+  "type": "module",
   "dependencies": {
     "@cline/sdk": "^0.2.2"
   }

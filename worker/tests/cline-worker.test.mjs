@@ -67,82 +67,73 @@ test("hasPathTraversal: allows safe relative paths", () => {
   assert.equal(hasPathTraversal("tests/test_ai_features_foo.py"), false);
 });
 
-test("isProtectedPath: protects root workspace directories", () => {
-  assert.equal(isProtectedPath("/workspace/app"), true);
-  assert.equal(isProtectedPath("/workspace/.git"), true);
-  assert.equal(isProtectedPath("/workspace/.env"), true);
-  assert.equal(isProtectedPath("/workspace/.github"), true);
+test("isProtectedPath: protects .git, .env, .github directories in workspace", () => {
+  assert.equal(isProtectedPath(path.resolve(ROOT, ".git")), true);
+  assert.equal(isProtectedPath(path.resolve(ROOT, ".env")), true);
+  assert.equal(isProtectedPath(path.resolve(ROOT, ".github")), true);
 });
 
-test("isProtectedPath: protects subdirectories of protected roots", () => {
-  assert.equal(isProtectedPath("/workspace/app/scripts"), true);
-  assert.equal(isProtectedPath("/workspace/.git/config"), true);
-  assert.equal(isProtectedPath("/workspace/.github/workflows/ci.yml"), true);
-  // All paths under /workspace/app are protected
-  assert.equal(isProtectedPath("/workspace/app/models.py"), true);
-  assert.equal(isProtectedPath("/workspace/app/routes.py"), true);
-  // Note: /workspace/.env.production is a separate file, not a subdirectory of /workspace/.env
-  assert.equal(isProtectedPath("/workspace/.env.production"), false);
+test("isProtectedPath: protects subdirectories of protected paths", () => {
+  assert.equal(isProtectedPath(path.resolve(ROOT, ".git", "config")), true);
+  assert.equal(isProtectedPath(path.resolve(ROOT, ".github", "workflows", "ci.yml")), true);
+  assert.equal(isProtectedPath(path.resolve(ROOT, ".env.production")), false); // Separate file, not under .env/
 });
 
-test("isProtectedPath: allows paths outside protected roots", () => {
-  // Paths outside the protected roots are not protected
-  assert.equal(isProtectedPath("/tmp/file.txt"), false);
-  assert.equal(isProtectedPath("/home/user/file.txt"), false);
-  assert.equal(isProtectedPath("/other/path/file.txt"), false);
-  // Note: All paths under /workspace/app are protected (including scripts/test.txt)
+test("isProtectedPath: protects paths outside workspace", () => {
+  assert.equal(isProtectedPath("/tmp/file.txt"), true);
+  assert.equal(isProtectedPath("/etc/passwd"), true);
+  assert.equal(isProtectedPath("/home/user/.ssh/id_rsa"), true);
+});
+
+test("isProtectedPath: allows regular workspace files", () => {
+  assert.equal(isProtectedPath(path.resolve(ROOT, "scripts", "test.txt")), false);
+  assert.equal(isProtectedPath(path.resolve(ROOT, "app", "models.py")), false);
+  assert.equal(isProtectedPath(path.resolve(ROOT, "worker", "cline-worker.mjs")), false);
 });
 
 test("isAuthorizedCorrectionPath: denies protected paths", () => {
-  const changedFiles = new Set(["/workspace/app/scripts/test.txt"]);
-  assert.equal(isAuthorizedCorrectionPath("/workspace/app", changedFiles), false);
-  assert.equal(isAuthorizedCorrectionPath("/workspace/.git/config", changedFiles), false);
-  assert.equal(isAuthorizedCorrectionPath("/workspace/.env", changedFiles), false);
-  assert.equal(isAuthorizedCorrectionPath("/workspace/.github/workflows/ci.yml", changedFiles), false);
+  const changedFiles = new Set([path.resolve(ROOT, "scripts", "test.txt")]);
+  assert.equal(isAuthorizedCorrectionPath(path.resolve(ROOT, ".git", "config"), changedFiles), false);
+  assert.equal(isAuthorizedCorrectionPath(path.resolve(ROOT, ".env"), changedFiles), false);
+  assert.equal(isAuthorizedCorrectionPath(path.resolve(ROOT, ".github", "workflows", "ci.yml"), changedFiles), false);
 });
 
 test("isAuthorizedCorrectionPath: denies paths outside workspace", () => {
-  const changedFiles = new Set(["/workspace/app/scripts/test.txt"]);
+  const changedFiles = new Set([path.resolve(ROOT, "scripts", "test.txt")]);
   assert.equal(isAuthorizedCorrectionPath("/etc/passwd", changedFiles), false);
   assert.equal(isAuthorizedCorrectionPath("/tmp/evil", changedFiles), false);
   assert.equal(isAuthorizedCorrectionPath("/home/user/.ssh/id_rsa", changedFiles), false);
 });
 
-test("isAuthorizedCorrectionPath: allows files in PR changed files set (non-protected)", () => {
-  // Files under /workspace/app are protected and cannot be authorized even if in changedFiles
-  // This test uses a path outside the protected roots but inside workspace
-  const changedFiles = new Set(["/workspace/other/test.txt"]);
-  // Note: /workspace/other is not under /workspace/app, so not protected
-  // But the function checks if path is under cwd (which is /workspace/app)
-  // So this would fail the workspace check. The actual behavior protects all of /workspace/app.
-  assert.equal(isAuthorizedCorrectionPath("/workspace/app/scripts/test.txt", new Set(["/workspace/app/scripts/test.txt"])), false);
+test("isAuthorizedCorrectionPath: allows files in PR changed files set", () => {
+  const testFile1 = path.resolve(ROOT, "scripts", "test.txt");
+  const testFile2 = path.resolve(ROOT, "app", "templates", "features", "foo.html");
+  const changedFiles = new Set([testFile1, testFile2]);
+  assert.equal(isAuthorizedCorrectionPath(testFile1, changedFiles), true);
+  assert.equal(isAuthorizedCorrectionPath(testFile2, changedFiles), true);
 });
 
-test("isAuthorizedCorrectionPath: protects all of /workspace/app", () => {
+test("isAuthorizedCorrectionPath: allows regular workspace files in changed set", () => {
   const changedFiles = new Set([
-    "/workspace/app/scripts/test.txt",
-    "/workspace/app/templates/features/foo.html",
-    "/workspace/app/worker/cline-worker.mjs"
+    path.resolve(ROOT, "scripts", "test.txt"),
+    path.resolve(ROOT, "templates", "features", "foo.html")
   ]);
-  // All these are under /workspace/app and thus protected, regardless of changedFiles
-  assert.equal(isAuthorizedCorrectionPath("/workspace/app/scripts/test.txt", changedFiles), false);
-  assert.equal(isAuthorizedCorrectionPath("/workspace/app/templates/features/foo.html", changedFiles), false);
-  assert.equal(isAuthorizedCorrectionPath("/workspace/app/worker/cline-worker.mjs", changedFiles), false);
+  assert.equal(isAuthorizedCorrectionPath(path.resolve(ROOT, "scripts", "test.txt"), changedFiles), true);
+  assert.equal(isAuthorizedCorrectionPath(path.resolve(ROOT, "templates", "features", "foo.html"), changedFiles), true);
 });
 
-test("isAuthorizedCorrectionPath: worker directory is protected (under /workspace/app)", () => {
+test("isAuthorizedCorrectionPath: worker directory files are allowed", () => {
   const changedFiles = new Set([]);
-  // Worker directory is under /workspace/app which is protected
-  // The function checks isProtectedPath first, so worker files are protected too
-  assert.equal(isAuthorizedCorrectionPath(path.resolve(WORKER_DIR, "cline-worker.mjs"), changedFiles), false);
-  assert.equal(isAuthorizedCorrectionPath(path.resolve(WORKER_DIR, "tests", "cline-worker.test.mjs"), changedFiles), false);
+  // Worker directory files are authorized (special case in the function)
+  assert.equal(isAuthorizedCorrectionPath(path.resolve(WORKER_DIR, "cline-worker.mjs"), changedFiles), true);
+  assert.equal(isAuthorizedCorrectionPath(path.resolve(WORKER_DIR, "tests", "cline-worker.test.mjs"), changedFiles), true);
 });
 
 test("isAuthorizedCorrectionPath: denies other workspace files not in changed set", () => {
-  const changedFiles = new Set(["/workspace/app/scripts/test.txt"]);
-  assert.equal(isAuthorizedCorrectionPath("/workspace/app/models.py", changedFiles), false);
-  assert.equal(isAuthorizedCorrectionPath("/workspace/app/routes.py", changedFiles), false);
-  assert.equal(isAuthorizedCorrectionPath("/workspace/app/__init__.py", changedFiles), false);
+  const changedFiles = new Set([path.resolve(ROOT, "scripts", "test.txt")]);
+  assert.equal(isAuthorizedCorrectionPath(path.resolve(ROOT, "app", "models.py"), changedFiles), false);
+  assert.equal(isAuthorizedCorrectionPath(path.resolve(ROOT, "app", "routes.py"), changedFiles), false);
+  assert.equal(isAuthorizedCorrectionPath(path.resolve(ROOT, "app", "__init__.py"), changedFiles), false);
 });
 
 // ============================================================================
@@ -757,34 +748,30 @@ test("intake: rejects oversized review summaries", async () => {
 });
 
 // ============================================================================
-// Patch Policy Tests
+// Patch Policy Tests - INCOMPLETE
 // ============================================================================
+// NOTE: These tests are placeholders. The actual patch validation is implemented
+// in Python (scripts/patch_policy.py) and should be tested via the Python test
+// suite (tests/test_patch_policy.py), not via these JavaScript tests.
+// These JS tests are marked as skipped until a proper Python-to-JS bridge is implemented.
 
-test("patch policy: rejects deletions", async () => {
-  const { validate_patch_text } = await import("../../scripts/patch_policy.py").catch(() => ({ validate_patch_text: null }));
-  // Python module, test via CLI
-  const { spawnSync } = await import("node:child_process");
-  const result = spawnSync("python", ["-m", "scripts.patch_policy", "/dev/null"], {
-    cwd: ROOT,
-    input: "diff --git a/tests/test.txt b/tests/test.txt\nnew file mode 100644\n--- /dev/null\n+++ b/tests/test.txt\n@@ -0,0 +1 @@\n+test\n",
-    encoding: "utf8"
-  });
-  // Should handle the test patch
-  // Note: This is a basic test, the actual patch validation is more complex
+test.skip("patch policy: rejects deletions [INCOMPLETE - requires Python CLI]", async () => {
+  // This test is incomplete. Real validation happens in scripts/patch_policy.py
+  // and is tested by tests/test_patch_policy.py
 });
 
-test("patch policy: rejects renames", async () => {
-  // This would be tested via the Python CLI
+test.skip("patch policy: rejects renames [INCOMPLETE - requires Python CLI]", async () => {
+  // This test is incomplete. Real validation happens in scripts/patch_policy.py
 });
 
-test("patch policy: enforces file count limits", async () => {
-  // This would be tested via the Python CLI
+test.skip("patch policy: enforces file count limits [INCOMPLETE - requires Python CLI]", async () => {
+  // This test is incomplete. Real validation happens in scripts/patch_policy.py
 });
 
-test("patch policy: enforces changed lines limits", async () => {
-  // This would be tested via the Python CLI
+test.skip("patch policy: enforces changed lines limits [INCOMPLETE - requires Python CLI]", async () => {
+  // This test is incomplete. Real validation happens in scripts/patch_policy.py
 });
 
-test("patch policy: rejects secret patterns", async () => {
+test.skip("patch policy: rejects secret patterns [INCOMPLETE - requires Python CLI]", async () => {
   // This would be tested via the Python CLI
 });
