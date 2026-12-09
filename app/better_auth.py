@@ -1,90 +1,179 @@
-import json
 import os
 import secrets
-import urllib.request
 from flask import current_app, g, request, abort
 from flask_login import login_user, current_user as flask_current_user
 
-BETTER_AUTH_PUBLIC_KEY = os.environ.get('BETTER_AUTH_PUBLIC_KEY', '')
+BETTER_AUTH_JWKS_URL = os.environ.get('BETTER_AUTH_JWKS_URL', '')
+BETTER_AUTH_ISSUER = os.environ.get('BETTER_AUTH_ISSUER', '')
+BETTER_AUTH_AUDIENCE = os.environ.get('BETTER_AUTH_AUDIENCE', '')
+# Documented Better Auth JWT-plugin default signing algorithm is EdDSA
+# (Ed25519). Only this single algorithm is accepted; override only to match
+# the provider's configured keyPairConfig.alg.
+BETTER_AUTH_JWT_ALGORITHM = os.environ.get('BETTER_AUTH_JWT_ALGORITHM', 'EdDSA')
+# Deprecated: the previous invented introspection endpoint is no longer used.
 BETTER_AUTH_VERIFICATION_URL = os.environ.get('BETTER_AUTH_VERIFICATION_URL', '')
-BETTER_AUTH_CLIENT_ID = os.environ.get('BETTER_AUTH_CLIENT_ID', '')
+
+
+def _https_required(url):
+    """Allow HTTPS anywhere; allow HTTP only for exact loopback hosts."""
+    from urllib.parse import urlparse
+
+    if not url:
+        return False
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    scheme = (parsed.scheme or '').lower()
+    host = (parsed.hostname or '').lower()
+    if scheme == 'https':
+        return bool(host)
+    if scheme == 'http':
+        return host in ('localhost', '127.0.0.1', '::1')
+    return False
+
+
+def _decode_jwt(token):
+    """Verify a Better Auth JWT-plugin token locally via JWKS (documented method).
+
+    Fails closed unless JWKS URL, issuer and audience are all configured.
+    Signature, issuer, audience and expiry are verified by PyJWT; expiry is
+    mandatory (missing exp is rejected by requiring it via options).
+    """
+    import jwt as pyjwt
+
+    if not (BETTER_AUTH_JWKS_URL and BETTER_AUTH_ISSUER and BETTER_AUTH_AUDIENCE):
+        current_app.logger.error('Better Auth JWT verification not configured (JWKS URL/issuer/audience)')
+        return None
+    if not _https_required(BETTER_AUTH_JWKS_URL):
+        current_app.logger.error('Better Auth JWKS URL must use HTTPS')
+        return None
+    client = pyjwt.PyJWKClient(BETTER_AUTH_JWKS_URL, cache_keys=True, lifespan=3600)
+    signing_key = client.get_signing_key_from_jwt(token)
+    return pyjwt.decode(
+        token,
+        signing_key,
+        algorithms=[BETTER_AUTH_JWT_ALGORITHM],
+        issuer=BETTER_AUTH_ISSUER,
+        audience=BETTER_AUTH_AUDIENCE,
+        options={'require': ['exp', 'iss', 'aud', 'sub']},
+    )
 
 
 def verify_better_auth_token(token):
-    if not token or not BETTER_AUTH_VERIFICATION_URL:
+    """Verify a Better Auth Bearer token and return the mapped app user, or None.
+
+    Only JWT-plugin tokens verified via JWKS are accepted (documented for
+    external services). Session-cookie tokens and opaque OAuth tokens are NOT
+    accepted here; they require the provider's server-side getSession /
+    introspection in the auth service itself, which this Flask app cannot call
+    securely without provider configuration. Fails closed when unconfigured.
+    """
+    if not token:
         return None
     try:
-        verification_data = {'token': token, 'clientId': BETTER_AUTH_CLIENT_ID}
-        verification_json = json.dumps(verification_data).encode('utf-8')
-        req = urllib.request.Request(
-            BETTER_AUTH_VERIFICATION_URL,
-            data=verification_json,
-            headers={'Content-Type': 'application/json'}
-        )
-        with urllib.request.urlopen(req, timeout=10) as response:
-            result = json.loads(response.read().decode('utf-8'))
-        if result.get('valid') and 'user' in result:
-            data = result['user']
+        claims = _decode_jwt(token)
+        if claims is not None:
+            if isinstance(claims.get('user'), dict):
+                data = claims['user']
+            else:
+                data = claims
+            # Stable provider subject is mandatory (JWT sub; default = user id
+            # per Better Auth JWT plugin getSubject). Never link by email alone
+            # without checking the subject mapping.
+            subject = str(claims.get('sub') or data.get('id') or data.get('sub') or '').strip()
             # Never link or provision an account from an unverified email.
             email = (data.get('email') or '').strip().lower()
-            if not email or not data.get('email_verified'):
-                current_app.logger.warning('Better Auth identity rejected: unverified email')
+            if not subject or not email or data.get('email_verified') is not True:
+                current_app.logger.warning('Better Auth identity rejected: missing subject or unverified email')
                 return None
             from .models import User
             from .extensions import db
-            user = User.query.filter_by(email=email).first()
-            if not user:
-                # Role/status are NEVER taken from the identity provider payload:
-                # default to passenger; operator/admin require server-side approval.
-                user = User(
-                    name=(data.get('name') or '').strip() or 'Passenger',
-                    email=email,
-                    role='passenger',
-                    status='active',
-                    # Disabled hash: these accounts authenticate via Better Auth only.
-                    password_hash=f"betterauth${secrets.token_urlsafe(32)}",
-                    loyalty_points=0,
+            user = User.query.filter_by(external_subject=subject).first()
+            if user:
+                if user.email != email:
+                    current_app.logger.warning('Better Auth subject/email mismatch')
+                    return None
+                return user
+            by_email = User.query.filter_by(email=email).first()
+            if by_email:
+                if by_email.external_subject:
+                    # A different provider account already owns this email.
+                    current_app.logger.warning('Better Auth linking conflict: email bound to another subject')
+                    return None
+                # Pre-existing local (password) account with the same email:
+                # do NOT silently link on email alone. Email match is not
+                # proof the local account holder consents to the merge;
+                # linking requires an explicit, authenticated process
+                # (authenticated local user confirming the provider link,
+                # or an owner/admin-approved merge) — not implemented here.
+                current_app.logger.warning(
+                    'Better Auth linking refused: pre-existing local account requires explicit linking process'
                 )
-                db.session.add(user)
+                return None
+            # Role/status are NEVER taken from the identity provider payload:
+            # default to passenger; operator/admin require server-side approval.
+            user = User(
+                name=(data.get('name') or '').strip() or 'Passenger',
+                email=email,
+                external_subject=subject,
+                role='passenger',
+                status='active',
+                # Disabled hash: these accounts authenticate via Better Auth only.
+                password_hash=f"betterauth${secrets.token_urlsafe(32)}",
+                loyalty_points=0,
+            )
+            db.session.add(user)
+            try:
                 db.session.commit()
+            except Exception:
+                db.session.rollback()
+                raise
             return user
     except Exception as e:
+        try:
+            from .extensions import db as _db
+            _db.session.rollback()
+        except Exception:
+            pass
         current_app.logger.error(f'Better Auth verification failed: {e}')
     return None
 
 
+def _get_better_auth_user(token):
+    """Verify once per request; cache the result to avoid duplicate calls."""
+    if not token:
+        return None
+    cache = getattr(g, '_ba_cache', None)
+    if cache is None:
+        cache = {}
+        g._ba_cache = cache
+    if token in cache:
+        return cache[token]
+    user = verify_better_auth_token(token)
+    cache[token] = user
+    return user
+
+
 def init_better_auth_app(app):
-    # Reuse the application's existing LoginManager (see app/extensions.py) and
-    # its user_loader registered in app/__init__.py. Creating a second manager
-    # would leave two competing session loaders.
-    from .extensions import login_manager
-
-    @login_manager.user_loader
-    def _load_user(user_id):
-        from .models import User
-        from .extensions import db
-        try:
-            return db.session.get(User, int(user_id)) if user_id else None
-        except (TypeError, ValueError):
-            return None
-
+    # Reuse the application's existing LoginManager (see app/extensions.py).
+    # Its single user_loader is registered in app/__init__.py; do not register
+    # a competing loader here.
     @app.before_request
     def better_auth_before_request():
-        token = None
         auth_header = request.headers.get('Authorization', '')
         if auth_header.startswith('Bearer '):
-            token = auth_header[7:]
+            user = _get_better_auth_user(auth_header[7:])
+            if user:
+                login_user(user)
+                g.user = user
+                return
         elif flask_current_user.is_authenticated:
             # Preserve the existing cookie session; never force a logout.
             g.user = flask_current_user._get_current_object()
             return
-        user = verify_better_auth_token(token) if token else None
-        if user:
-            login_user(user, request=request)
-            g.user = user
-        else:
-            from flask_login import AnonymousUserMixin
-            g.user = AnonymousUserMixin()
+        from flask_login import AnonymousUserMixin
+        g.user = AnonymousUserMixin()
 
     app.jinja_env.globals['better_auth_verified'] = lambda: g.user.is_authenticated if hasattr(g, 'user') and g.user else False
 
@@ -94,13 +183,12 @@ def better_auth_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
         auth_header = request.headers.get('Authorization', '')
-        token = None
-        if auth_header.startswith('Bearer '):
-            token = auth_header[7:]
-        if token:
-            user = verify_better_auth_token(token)
+        if getattr(g, 'user', None) is not None and g.user.is_authenticated:
+            pass  # already authenticated by before_request
+        elif auth_header.startswith('Bearer '):
+            user = _get_better_auth_user(auth_header[7:])
             if user:
-                login_user(user, request=request)
+                login_user(user)
                 g.user = user
         if not flask_current_user.is_authenticated:
             abort(401, 'Unauthorized')

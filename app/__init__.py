@@ -19,7 +19,10 @@ def create_app(config_class=Config):
     from .models import User
     @login_manager.user_loader
     def load_user(user_id):
-        return db.session.get(User, int(user_id))
+        try:
+            return db.session.get(User, int(user_id))
+        except (TypeError, ValueError):
+            return None
 
     from .routes import main, auth, passenger, operator, admin
     from .features.landing import features
@@ -76,6 +79,7 @@ def create_app(config_class=Config):
         from sqlalchemy import inspect, text
         inspector = inspect(db.engine)
         additions = {
+            'user': {'external_subject': "VARCHAR(255)"},
             'bus': {
                 'seat_layout': "VARCHAR(20) DEFAULT '2+2'",
                 'make': "VARCHAR(80) DEFAULT ''", 'model': "VARCHAR(80) DEFAULT ''",
@@ -119,6 +123,18 @@ def create_app(config_class=Config):
             db.session.execute(text('CREATE INDEX IF NOT EXISTS ix_audit_log_category_created ON audit_log (category, created_at)'))
         if 'commission_rule' in inspector.get_table_names():
             db.session.execute(text('CREATE INDEX IF NOT EXISTS ix_commission_rule_operator_route_active ON commission_rule (operator_id, route_id, active)'))
+        # Database-level uniqueness for the Better Auth subject mapping on
+        # existing databases (fresh installs get it from the model). NULLs
+        # (local-only accounts) remain allowed; IF NOT EXISTS keeps this
+        # safe to run repeatedly on both SQLite and PostgreSQL.
+        tables_now = inspect(db.engine).get_table_names()
+        if 'user' in tables_now:
+            cols_now = {c['name'] for c in inspect(db.engine).get_columns('user')}
+            if 'external_subject' in cols_now:
+                db.session.execute(text(
+                    'CREATE UNIQUE INDEX IF NOT EXISTS uq_user_external_subject '
+                    'ON "user" (external_subject)'
+                ))
         db.session.commit()
 
     @app.cli.command('init-db')
