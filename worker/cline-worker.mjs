@@ -1,3 +1,5 @@
+import path from "node:path";
+
 function resolveSafeWorkspacePath(relPath) {
   if (path.isAbsolute(relPath)) {
     throw new Error("Absolute path rejected: " + relPath)
