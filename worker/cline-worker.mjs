@@ -1,6 +1,6 @@
 import path from "node:path";
 
-function resolveSafeWorkspacePath(relPath) {
+export function resolveSafeWorkspacePath(relPath) {
   if (path.isAbsolute(relPath)) {
     throw new Error("Absolute path rejected: " + relPath)
   }
@@ -12,12 +12,12 @@ function resolveSafeWorkspacePath(relPath) {
   return resolved
 }
 
-function hasPathTraversal(raw) {
+export function hasPathTraversal(raw) {
   const patterns = [/\.\./, /^~/, /^\|/, /^&/]
   return patterns.some((re) => re.test(raw))
 }
 
-function isProtectedPath(absPath) {
+export function isProtectedPath(absPath) {
   const protectedRoots = [
     "/workspace/app",
     "/workspace/.git",
@@ -27,7 +27,7 @@ function isProtectedPath(absPath) {
   return protectedRoots.some((root) => absPath.startsWith(root + path.sep) || absPath === root)
 }
 
-function isAuthorizedCorrectionPath(absPath, prChangedFiles) {
+export function isAuthorizedCorrectionPath(absPath, prChangedFiles) {
   if (isProtectedPath(absPath)) return false
   const wsRoot = path.resolve(process.cwd())
   if (!absPath.startsWith(wsRoot + path.sep) && absPath !== wsRoot) return false
