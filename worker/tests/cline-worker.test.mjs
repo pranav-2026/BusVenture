@@ -127,7 +127,7 @@ test("isProtectedPath: protects .git, .env, .github directories in workspace", (
 test("isProtectedPath: protects subdirectories of protected paths", () => {
   assert.equal(isProtectedPath(path.resolve(ROOT, ".git", "config")), true);
   assert.equal(isProtectedPath(path.resolve(ROOT, ".github", "workflows", "ci.yml")), true);
-  assert.equal(isProtectedPath(path.resolve(ROOT, ".env.production")), false); // Separate file, not under .env/
+  assert.equal(isProtectedPath(path.resolve(ROOT, ".env.production")), true); // .env.* variants are protected files
 });
 
 test("isProtectedPath: protects paths outside workspace", () => {
@@ -908,4 +908,105 @@ test.skip("patch policy: enforces changed lines limits [INCOMPLETE - requires Py
 
 test.skip("patch policy: rejects secret patterns [INCOMPLETE - requires Python CLI]", async () => {
   // This would be tested via the Python CLI
+});
+
+// ============================================================================
+// Final Security Pass: Protected Paths at Every Depth + Fail-Closed Symlinks
+// ============================================================================
+
+test("isProtectedPath: .env variants protected at every depth, case-insensitive", () => {
+  const protectedPaths = [
+    ".env", ".env.local", ".env.production", ".ENV", ".Env.Dev", ".env.dev.local",
+    "sub/.env", "sub/deep/.env.local", "a/b/c/.ENV.production", "app/.env.test",
+  ];
+  for (const rel of protectedPaths) {
+    assert.equal(isProtectedPath(path.resolve(ROOT, rel)), true, `${rel} must be protected`);
+    // Even if listed in the PR changed set, protected paths are never authorized
+    const changed = new Set([path.resolve(ROOT, rel)]);
+    assert.equal(isAuthorizedCorrectionPath(path.resolve(ROOT, rel), changed), false,
+      `${rel} must never be an authorized correction path`);
+  }
+});
+
+test("isProtectedPath: nested .git/.github protected at every depth, case-insensitive", () => {
+  const protectedPaths = [
+    "sub/.git/config", "sub/.github/workflows/ci.yml",
+    "sub/deep/.GIT/config", "deep/.GitHub/dependabot.yml", ".git/hooks/pre-commit",
+  ];
+  for (const rel of protectedPaths) {
+    assert.equal(isProtectedPath(path.resolve(ROOT, rel)), true, `${rel} must be protected`);
+  }
+});
+
+test("isProtectedPath: similar-but-safe names are not protected", () => {
+  const safePaths = [
+    ".envrc", "my.env.local", "env.local/file.txt", "app/environment.py", "git/notes.txt",
+  ];
+  for (const rel of safePaths) {
+    assert.equal(isProtectedPath(path.resolve(ROOT, rel)), false, `${rel} must not be protected`);
+  }
+});
+
+test("symlink: file symlink into protected .git directory is protected", async () => {
+  const fs = await import("node:fs");
+  const gitConfig = path.join(ROOT, ".git", "config");
+  if (!fs.existsSync(gitConfig)) return; // .git unavailable in this checkout
+  const linkPath = path.join(ROOT, "test-protected-link.txt");
+  try {
+    await fs.promises.symlink(gitConfig, linkPath);
+    assert.equal(isProtectedPath(linkPath), true);
+    const changed = new Set([linkPath]);
+    assert.equal(isAuthorizedCorrectionPath(linkPath, changed), false);
+  } finally {
+    try { await fs.promises.unlink(linkPath); } catch {}
+  }
+});
+
+test("symlink: not-yet-created path under symlinked dir escaping workspace is rejected", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const outsideDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "ancestor-link-"));
+  const linkPath = path.join(ROOT, "test-ancestor-link");
+  try {
+    await fs.promises.symlink(outsideDir, linkPath, "dir");
+    // new/nested.txt does not exist anywhere - ancestor resolution must
+    // still resolve the symlinked directory and reject the escape.
+    assert.throws(
+      () => resolveSafeWorkspacePath("test-ancestor-link/new/nested.txt"),
+      /symlink escape|outside workspace/
+    );
+    assert.equal(isProtectedPath(path.join(linkPath, "new.txt")), true);
+  } catch (error) {
+    if (error.code !== "EPERM" && error.code !== "EACCES" && !/symlink escape|outside workspace/.test(error.message)) {
+      throw error;
+    }
+  } finally {
+    try { await fs.promises.unlink(linkPath); } catch {}
+    await fs.promises.rm(outsideDir, { recursive: true, force: true });
+  }
+});
+
+test("symlink: loop (ELOOP) fails closed instead of falling back to lexical path", async () => {
+  const fs = await import("node:fs");
+  const aPath = path.join(ROOT, "test-loop-a");
+  const bPath = path.join(ROOT, "test-loop-b");
+  try {
+    await fs.promises.symlink(bPath, aPath);
+    await fs.promises.symlink(aPath, bPath);
+    // Unresolvable path must be treated as protected, and the safe-path
+    // resolver must throw rather than return the lexical path.
+    assert.equal(isProtectedPath(aPath), true);
+    assert.throws(() => resolveSafeWorkspacePath("test-loop-a"));
+    assert.equal(isAuthorizedCorrectionPath(aPath, new Set([aPath])), false);
+  } catch (error) {
+    if (error.code !== "EPERM" && error.code !== "EACCES" && error.code !== "ELOOP" && !/ELOOP|too many levels/i.test(error.message || "")) {
+      // AssertionErrors from the checks above must surface
+      if (error instanceof assert.AssertionError) throw error;
+      throw error;
+    }
+    if (error instanceof assert.AssertionError) throw error;
+  } finally {
+    try { await fs.promises.unlink(aPath); } catch {}
+    try { await fs.promises.unlink(bPath); } catch {}
+  }
 });
