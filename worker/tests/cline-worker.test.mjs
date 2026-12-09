@@ -4,6 +4,7 @@ import path from "node:path";
 
 // Import the worker functions under test
 import {
+  getWorkspaceRoot,
   resolveSafeWorkspacePath,
   hasPathTraversal,
   isProtectedPath,
@@ -12,6 +13,56 @@ import {
 
 const ROOT = process.cwd();
 const WORKER_DIR = path.resolve(ROOT, "worker");
+
+test("getWorkspaceRoot: returns process.cwd() by default", () => {
+  const root = getWorkspaceRoot();
+  assert.equal(root, path.resolve(process.cwd()));
+});
+
+test("getWorkspaceRoot: uses WORKSPACE_ROOT env var when set", () => {
+  const originalEnv = process.env.WORKSPACE_ROOT;
+  process.env.WORKSPACE_ROOT = ROOT;
+  try {
+    const root = getWorkspaceRoot();
+    assert.equal(root, path.resolve(ROOT));
+  } finally {
+    if (originalEnv === undefined) {
+      delete process.env.WORKSPACE_ROOT;
+    } else {
+      process.env.WORKSPACE_ROOT = originalEnv;
+    }
+  }
+});
+
+test("getWorkspaceRoot: throws for non-existent directory", () => {
+  const originalEnv = process.env.WORKSPACE_ROOT;
+  process.env.WORKSPACE_ROOT = "/nonexistent/path/that/does/not/exist";
+  try {
+    assert.throws(() => getWorkspaceRoot(), /does not exist/);
+  } finally {
+    if (originalEnv === undefined) {
+      delete process.env.WORKSPACE_ROOT;
+    } else {
+      process.env.WORKSPACE_ROOT = originalEnv;
+    }
+  }
+});
+
+test("getWorkspaceRoot: throws for file (not directory)", () => {
+  const originalEnv = process.env.WORKSPACE_ROOT;
+  // Use a known file path
+  const filePath = path.resolve(ROOT, "package.json");
+  process.env.WORKSPACE_ROOT = filePath;
+  try {
+    assert.throws(() => getWorkspaceRoot(), /is not a directory/);
+  } finally {
+    if (originalEnv === undefined) {
+      delete process.env.WORKSPACE_ROOT;
+    } else {
+      process.env.WORKSPACE_ROOT = originalEnv;
+    }
+  }
+});
 
 test("resolveSafeWorkspacePath: accepts relative paths within workspace", () => {
   const result = resolveSafeWorkspacePath("scripts/test.txt");
@@ -122,11 +173,20 @@ test("isAuthorizedCorrectionPath: allows regular workspace files in changed set"
   assert.equal(isAuthorizedCorrectionPath(path.resolve(ROOT, "templates", "features", "foo.html"), changedFiles), true);
 });
 
-test("isAuthorizedCorrectionPath: worker directory files are allowed", () => {
+test("isAuthorizedCorrectionPath: worker directory files require explicit authorization", () => {
   const changedFiles = new Set([]);
-  // Worker directory files are authorized (special case in the function)
-  assert.equal(isAuthorizedCorrectionPath(path.resolve(WORKER_DIR, "cline-worker.mjs"), changedFiles), true);
-  assert.equal(isAuthorizedCorrectionPath(path.resolve(WORKER_DIR, "tests", "cline-worker.test.mjs"), changedFiles), true);
+  // Worker directory files are NOT automatically authorized - they must be in prChangedFiles
+  // This prevents bypassing the changed-file policy via directory exceptions
+  assert.equal(isAuthorizedCorrectionPath(path.resolve(WORKER_DIR, "cline-worker.mjs"), changedFiles), false);
+  assert.equal(isAuthorizedCorrectionPath(path.resolve(WORKER_DIR, "tests", "cline-worker.test.mjs"), changedFiles), false);
+  
+  // But they ARE authorized if explicitly in the changed files set
+  const changedFilesWithWorker = new Set([
+    path.resolve(WORKER_DIR, "cline-worker.mjs"),
+    path.resolve(WORKER_DIR, "tests", "cline-worker.test.mjs")
+  ]);
+  assert.equal(isAuthorizedCorrectionPath(path.resolve(WORKER_DIR, "cline-worker.mjs"), changedFilesWithWorker), true);
+  assert.equal(isAuthorizedCorrectionPath(path.resolve(WORKER_DIR, "tests", "cline-worker.test.mjs"), changedFilesWithWorker), true);
 });
 
 test("isAuthorizedCorrectionPath: denies other workspace files not in changed set", () => {

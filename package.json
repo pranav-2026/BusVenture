@@ -8,7 +8,7 @@
     "test": "tests"
   },
   "scripts": {
-    "test": "node --test worker/tests/cline-worker.test.mjs scripts/cline_kilo_intake.test.mjs"
+    "test": "node --test worker/tests/cline-worker.test.mjs worker/tests/cline-sdk-worker.test.mjs scripts/cline_kilo_intake.test.mjs"
   },
   "repository": {
     "type": "git",
