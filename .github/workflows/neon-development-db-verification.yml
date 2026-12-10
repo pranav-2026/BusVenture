@@ -16,11 +16,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
+      # The feature branch prefers NEON_DATABASE_URL; main currently reads DATABASE_URL.
+      # Set both so the selected workflow ref cannot silently fall back to SQLite.
       NEON_DATABASE_URL: ${{ secrets.BUSVENTURE_DEV_DATABASE_URL }}
+      DATABASE_URL: ${{ secrets.BUSVENTURE_DEV_DATABASE_URL }}
     steps:
       - name: Check required secret is configured
         run: |
-          if [ -z "$NEON_DATABASE_URL" ]; then
+          if [ -z "$NEON_DATABASE_URL" ] || [ -z "$DATABASE_URL" ]; then
             echo "::error::Add the BUSVENTURE_DEV_DATABASE_URL repository secret before running this workflow."
             exit 1
           fi
@@ -31,7 +34,11 @@ jobs:
           import os
           from urllib.parse import urlsplit
 
-          parsed = urlsplit(os.environ["NEON_DATABASE_URL"])
+          neon_url = os.environ["NEON_DATABASE_URL"]
+          database_url = os.environ["DATABASE_URL"]
+          if neon_url != database_url:
+              raise SystemExit("Refusing to migrate: database URL environment variables do not match.")
+          parsed = urlsplit(neon_url)
           allowed_endpoint_prefix = "ep-delicate-flower-bildedz8"
           if not (parsed.hostname or "").startswith(allowed_endpoint_prefix):
               raise SystemExit("Refusing to migrate: connection host is not the approved Neon development endpoint.")
