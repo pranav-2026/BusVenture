@@ -1,7 +1,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import os from "node:os";
-import { ClineCore } from "@cline/sdk";
+import { ClineCore, getCoreBuiltinToolCatalog } from "@cline/sdk";
 import { getWorkspaceRoot, isProtectedPath, isAuthorizedCorrectionPath, isProtectedSegment, normalizePrChangedFiles, resolveRealPath } from "./cline-worker.mjs";
 
 /**
@@ -109,6 +109,63 @@ export const SECURITY_TOOL_POLICIES = {
 for (const policy of Object.values(SECURITY_TOOL_POLICIES)) Object.freeze(policy);
 Object.freeze(SECURITY_TOOL_POLICIES);
 
+/** The only tools the worker ever enables: read-only, no writes/shell/network. */
+export const WORKER_ENABLED_TOOL_IDS = Object.freeze([
+  "read_files",
+  "search_codebase",
+  "ask_question",
+]);
+
+/**
+ * Fail-closed guard that SECURITY_TOOL_POLICIES exactly covers the
+ * installed SDK's builtin tool catalog:
+ * - every policy key must exist in the real SDK catalog (a misspelled
+ *   key would otherwise be silently ignored by the SDK while the real
+ *   dangerous tool stays enabled by default), and
+ * - every catalog tool must have an explicit policy, enabled only if
+ *   it is in the read-only allowlist above (an unknown future SDK tool
+ *   must never silently default to enabled in our sessions).
+ * Called from validateWorkerConfiguration() on every run, using the
+ * REAL catalog from the installed @cline/sdk (getCoreBuiltinToolCatalog).
+ */
+export function validateToolPoliciesAgainstSdkCatalog(
+  catalog = getCoreBuiltinToolCatalog()
+) {
+  if (!Array.isArray(catalog) || catalog.length === 0) {
+    throw new Error("SDK builtin tool catalog is empty or invalid; refusing to run");
+  }
+  const catalogIds = new Set();
+  for (const entry of catalog) {
+    if (!entry || typeof entry.id !== "string" || entry.id.length === 0) {
+      throw new Error("SDK builtin tool catalog contains a malformed entry; refusing to run");
+    }
+    catalogIds.add(entry.id);
+  }
+  for (const toolId of Object.keys(SECURITY_TOOL_POLICIES)) {
+    if (!catalogIds.has(toolId)) {
+      throw new Error(
+        `Security policy references tool "${toolId}" which is not in the installed SDK catalog; refusing to run`
+      );
+    }
+  }
+  for (const toolId of catalogIds) {
+    const policy = SECURITY_TOOL_POLICIES[toolId];
+    if (!policy) {
+      throw new Error(
+        `SDK tool "${toolId}" has no explicit security policy; refusing to run with an unclassified tool`
+      );
+    }
+    if (WORKER_ENABLED_TOOL_IDS.includes(toolId)) {
+      if (policy.enabled !== true) {
+        throw new Error(`Read-only tool "${toolId}" must be explicitly enabled in policies`);
+      }
+    } else if (policy.enabled !== false) {
+      throw new Error(`Dangerous tool "${toolId}" must be explicitly disabled in policies`);
+    }
+  }
+  return true;
+}
+
 /**
  * Validate that the worker is properly configured and enabled.
  * Throws an error if worker is disabled or misconfigured.
@@ -134,6 +191,11 @@ export function validateWorkerConfiguration() {
   if (!fs.existsSync(wsRoot) || !fs.statSync(wsRoot).isDirectory()) {
     throw new Error(`Invalid workspace root: ${wsRoot}`);
   }
+
+  // Fail closed if the installed SDK's tool catalog has drifted from
+  // our explicit policies (unknown tool, or a policy key the SDK no
+  // longer ships under that name).
+  validateToolPoliciesAgainstSdkCatalog();
 
   // Deliberately does NOT return the API key: callers must not receive,
   // log, or serialize the secret. processCorrection reads the validated
@@ -405,6 +467,25 @@ export async function createIsolatedWorkspace(sourceRoot, authorizedFiles) {
         }
         if (opened.dev !== lst.dev || opened.ino !== lst.ino) {
           throw new Error(`Source changed during copy validation: ${relPath}`);
+        }
+        // Where /proc is available (Linux), also verify the path the
+        // OPEN HANDLE actually points at resolves to the revalidated
+        // real source path - this pins the opened inode to a concrete
+        // contained location even if a parent component was swapped.
+        // A missing /proc (non-Linux) skips this check and relies on
+        // the inode comparison above; any other error fails closed.
+        // (" (deleted)" suffix = file unlinked after open; the handle
+        // still holds the verified inode, so strip before comparing.)
+        try {
+          const fdPath = (await fsPromises.realpath(`/proc/self/fd/${handle.fd}`))
+            .replace(/ \(deleted\)$/, "");
+          if (fdPath !== realSourcePath) {
+            throw new Error(`Source changed during copy validation: ${relPath}`);
+          }
+        } catch (error) {
+          if (error.code !== "ENOENT" && error.code !== "ENOTDIR") {
+            throw error;
+          }
         }
         if (opened.size > MAX_COPY_BYTES) {
           throw new Error(`Source file too large to copy: ${relPath}`);

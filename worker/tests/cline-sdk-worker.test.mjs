@@ -16,7 +16,9 @@ import {
   MAX_FILE_CONTENT_BYTES,
   MAX_TOTAL_CONTENT_BYTES,
   MAX_DESCRIPTION_LENGTH,
-  processCorrection
+  processCorrection,
+  validateToolPoliciesAgainstSdkCatalog,
+  WORKER_ENABLED_TOOL_IDS
 } from "../cline-sdk-worker.mjs";
 import { getWorkspaceRoot, isProtectedPath, resolveSafeWorkspacePath } from "../cline-worker.mjs";
 
@@ -1238,4 +1240,96 @@ test("createIsolatedWorkspace: parent-dir symlink substitution cannot smuggle ou
     await fs.promises.rm(srcRoot, { recursive: true, force: true });
     await fs.promises.rm(outsideDir, { recursive: true, force: true });
   }
+});
+
+// ============================================================================
+// Real-SDK Integration Tests (installed @cline/sdk, no mocks, no network)
+// ============================================================================
+// These exercise the ACTUAL SDK tool-selection/filtering code paths with
+// the disabled-tool set derived from SECURITY_TOOL_POLICIES, proving the
+// dangerous tools are excluded by the SDK itself - not merely captured
+// in a mock. A live model session is not started (that would need a
+// real API key, which must never be added for tests).
+
+test("real SDK: catalog guard passes against the installed SDK catalog", async () => {
+  const sdk = await import("@cline/sdk");
+  const catalog = sdk.getCoreBuiltinToolCatalog();
+  assert.ok(catalog.length > 0);
+  // Every dangerous tool really exists in the installed catalog (so our
+  // per-tool keys cannot be silently misspelled no-ops)...
+  const catalogIds = catalog.map(t => t.id);
+  for (const tool of ["run_commands", "editor", "fetch_web_content", "spawn_agent", "tasks", "teams"]) {
+    assert.ok(catalogIds.includes(tool), `installed SDK catalog must contain ${tool}`);
+  }
+  // ...and defaults them all to enabled, which is exactly why explicit
+  // disabling matters.
+  for (const tool of ["run_commands", "editor", "fetch_web_content"]) {
+    assert.equal(catalog.find(t => t.id === tool).defaultEnabled, true,
+      `${tool} defaults to enabled in the real SDK`);
+  }
+  assert.doesNotThrow(() => validateToolPoliciesAgainstSdkCatalog(catalog));
+  assert.doesNotThrow(() => validateToolPoliciesAgainstSdkCatalog()); // real catalog by default
+});
+
+test("real SDK: with our disabled set, SDK selection exposes only read-only tools", async () => {
+  const sdk = await import("@cline/sdk");
+  const disabledToolIds = new Set(
+    Object.entries(SECURITY_TOOL_POLICIES).filter(([, p]) => p.enabled === false).map(([id]) => id)
+  );
+
+  // The SDK's own catalog availability logic, given our disabled set:
+  const catalog = sdk.getCoreBuiltinToolCatalog({
+    disabledToolIds,
+    enableSpawnAgent: false,
+    enableAgentTeams: false,
+  });
+  assert.deepEqual(
+    catalog.filter(t => t.defaultEnabled).map(t => t.id).sort(),
+    [...WORKER_ENABLED_TOOL_IDS].sort()
+  );
+
+  // The SDK's own selected-tool resolution...
+  const selected = sdk.resolveCoreSelectedToolIds({
+    enabled: true,
+    availabilityContext: { disabledToolIds, enableSpawnAgent: false, enableAgentTeams: false },
+  });
+  assert.deepEqual([...selected].sort(), [...WORKER_ENABLED_TOOL_IDS].sort());
+
+  // ...and the headless names actually presented to the model:
+  const headless = sdk.getCoreHeadlessToolNames(selected);
+  assert.deepEqual([...headless].sort(), [...WORKER_ENABLED_TOOL_IDS].sort());
+  for (const dangerous of ["run_commands", "editor", "fetch_web_content", "spawn_agent", "skills"]) {
+    assert.ok(!headless.includes(dangerous), `${dangerous} must not reach the model`);
+  }
+  assert.ok(!headless.some(n => n.startsWith("team_")), "no team tool names may reach the model");
+});
+
+test("real SDK: filterDisabledTools removes dangerous tools from real builtin tools", async () => {
+  const sdk = await import("@cline/sdk");
+  const disabledNames = Object.entries(SECURITY_TOOL_POLICIES)
+    .filter(([, p]) => p.enabled === false).map(([id]) => id);
+
+  const realTools = sdk.createBuiltinTools({ cwd: ROOT });
+  const realNames = realTools.map(t => t.name);
+  assert.ok(realNames.includes("run_commands") && realNames.includes("editor"),
+    "precondition: unfiltered real builtin tools include dangerous tools");
+
+  const filtered = sdk.filterDisabledTools(realTools, disabledNames);
+  assert.deepEqual(filtered.map(t => t.name).sort(), ["read_files", "search_codebase"]);
+});
+
+test("catalog guard: unknown SDK tools and stale policy keys fail closed", async () => {
+  const sdk = await import("@cline/sdk");
+  const realCatalog = sdk.getCoreBuiltinToolCatalog();
+
+  assert.throws(
+    () => validateToolPoliciesAgainstSdkCatalog([...realCatalog, { id: "browser_agent", defaultEnabled: true }]),
+    /no explicit security policy/
+  );
+  assert.throws(
+    () => validateToolPoliciesAgainstSdkCatalog(realCatalog.filter(t => t.id !== "editor")),
+    /not in the installed SDK catalog/
+  );
+  assert.throws(() => validateToolPoliciesAgainstSdkCatalog([]), /empty or invalid/);
+  assert.throws(() => validateToolPoliciesAgainstSdkCatalog([{ description: "no id" }]), /malformed/);
 });
