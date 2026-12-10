@@ -298,3 +298,51 @@ def test_local_account_not_silently_linked_by_email(app, client, signing_setup):
     db.session.expire_all()
     refreshed = db.session.get(User, local_id)
     assert refreshed.external_subject is None  # not linked
+
+
+def _login_cookie(client, email="session@example.com"):
+    from app.extensions import db
+    from app.models import User
+
+    user = User.query.filter_by(email=email).first()
+    if not user:
+        user = User(name="Session User", email=email, role="passenger", status="active")
+        user.set_password("password12345")
+        db.session.add(user)
+        db.session.commit()
+    client.post("/auth/login", data={"email": email, "password": "password12345"},
+                follow_redirects=False)
+    return user
+
+
+def test_cookie_session_survives_invalid_bearer(app, client):
+    _login_cookie(client)
+    resp = client.get("/passenger/dashboard", headers={"Authorization": "Bearer garbage.token.here"})
+    assert resp.status_code == 200
+
+
+def test_cookie_session_not_replaced_by_other_user_bearer(app, client, signing_setup):
+    from flask_login import current_user
+
+    @app.route("/_ba_whoami")
+    def whoami():
+        return current_user.email if current_user.is_authenticated else "anon"
+
+    _login_cookie(client)
+
+    tok = _token(signing_setup, email="other@example.com")
+    resp = client.get("/_ba_whoami", headers={"Authorization": f"Bearer {tok}"})
+    assert resp.data.decode() == "session@example.com"
+
+
+def test_anonymous_invalid_bearer_stays_anonymous(app, client):
+    resp = client.get("/passenger/dashboard", headers={"Authorization": "Bearer nope"})
+    assert resp.status_code in (401, 302)
+
+
+def test_anonymous_valid_bearer_authenticates(app, client, signing_setup):
+    tok = _token(signing_setup, email="fresh@example.com")
+    resp = client.get("/passenger/dashboard", headers={"Authorization": f"Bearer {tok}"})
+    assert resp.status_code in (200, 302)
+    from app.models import User
+    assert User.query.filter_by(email="fresh@example.com").first() is not None

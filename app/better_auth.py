@@ -161,6 +161,12 @@ def init_better_auth_app(app):
     # a competing loader here.
     @app.before_request
     def better_auth_before_request():
+        # An existing valid cookie session always wins: a Bearer header
+        # (valid, invalid or expired) must never replace, downgrade or
+        # log out that identity. Bearer auth only applies when anonymous.
+        if flask_current_user.is_authenticated:
+            g.user = flask_current_user._get_current_object()
+            return
         auth_header = request.headers.get('Authorization', '')
         if auth_header.startswith('Bearer '):
             user = _get_better_auth_user(auth_header[7:])
@@ -168,10 +174,6 @@ def init_better_auth_app(app):
                 login_user(user)
                 g.user = user
                 return
-        elif flask_current_user.is_authenticated:
-            # Preserve the existing cookie session; never force a logout.
-            g.user = flask_current_user._get_current_object()
-            return
         from flask_login import AnonymousUserMixin
         g.user = AnonymousUserMixin()
 
@@ -183,8 +185,8 @@ def better_auth_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
         auth_header = request.headers.get('Authorization', '')
-        if getattr(g, 'user', None) is not None and g.user.is_authenticated:
-            pass  # already authenticated by before_request
+        if flask_current_user.is_authenticated:
+            pass  # cookie session (or before_request Bearer login) already valid
         elif auth_header.startswith('Bearer '):
             user = _get_better_auth_user(auth_header[7:])
             if user:
