@@ -1349,8 +1349,15 @@ test("SDK catalog guard: duplicate tool IDs fail closed", async () => {
 test("createIsolatedWorkspace: descriptor verification fails closed when /proc fd readlink fails", async () => {
   const fs = await import("node:fs");
   const os = await import("node:os");
+  const prevRoot = process.env.WORKSPACE_ROOT;
   const srcRoot = await fs.promises.mkdtemp(path.join(os.tmpdir(), "iso-fd-src-"));
   const originalReadlink = fs.promises.readlink;
+  // isProtectedPath() resolves against the configured workspace root,
+  // so the temp source tree must BE the workspace root for this test
+  // (as in the sibling createIsolatedWorkspace tests); otherwise the
+  // copy is correctly refused as an outside-workspace protected path
+  // before descriptor verification is ever reached.
+  process.env.WORKSPACE_ROOT = srcRoot;
   try {
     await fs.promises.writeFile(path.join(srcRoot, "file.txt"), "safe");
     let intercepted = false;
@@ -1372,6 +1379,8 @@ test("createIsolatedWorkspace: descriptor verification fails closed when /proc f
     }
   } finally {
     fs.promises.readlink = originalReadlink;
+    if (prevRoot === undefined) delete process.env.WORKSPACE_ROOT;
+    else process.env.WORKSPACE_ROOT = prevRoot;
     await fs.promises.rm(srcRoot, { recursive: true, force: true });
   }
 });
