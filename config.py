@@ -11,11 +11,23 @@ class Config:
 
     # Database configuration: SQLite for development, PostgreSQL (Neon) for production
     # Development defaults to SQLite; production uses NEON_DATABASE_URL environment variable
-    SQLALCHEMY_DATABASE_URI = os.environ.get('NEON_DATABASE_URL') or os.environ.get('DATABASE_URL', f"sqlite:///{BASE_DIR / 'instance' / 'busventure.db'}")
+    _raw_db_url = os.environ.get('NEON_DATABASE_URL') or os.environ.get('DATABASE_URL', f"sqlite:///{BASE_DIR / 'instance' / 'busventure.db'}")
+
+    @staticmethod
+    def _normalize_db_url(url):
+        """Normalize provider URLs (Neon/Render) to SQLAlchemy + psycopg dialect."""
+        if url.startswith('postgres://'):
+            return 'postgresql+psycopg://' + url[len('postgres://'):]
+        if url.startswith('postgresql://'):
+            return 'postgresql+psycopg://' + url[len('postgresql://'):]
+        return url
+
+    SQLALCHEMY_DATABASE_URI = _normalize_db_url(_raw_db_url)
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
-    # PostgreSQL engine options for Neon connection pooling
-    if os.environ.get('NEON_DATABASE_URL'):
+    # PostgreSQL engine options for Neon connection pooling (keyed off the
+    # resolved URI, so DATABASE_URL-only deployments are covered too)
+    if SQLALCHEMY_DATABASE_URI.startswith('postgresql'):
         SQLALCHEMY_ENGINE_OPTIONS = {
             'pool_pre_ping': True,
             'pool_size': 5,
