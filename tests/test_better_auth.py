@@ -32,6 +32,7 @@ def signing_setup(monkeypatch):
     monkeypatch.setattr(ba, "BETTER_AUTH_AUDIENCE", AUDIENCE)
     monkeypatch.setattr(ba, "BETTER_AUTH_JWT_ALGORITHM", "RS256")
     monkeypatch.setattr(pyjwt, "PyJWKClient", _FakeClient)
+    ba._JWKS_CLIENTS.clear()
     return private_key
 
 
@@ -346,3 +347,15 @@ def test_anonymous_valid_bearer_authenticates(app, client, signing_setup):
     assert resp.status_code in (200, 302)
     from app.models import User
     assert User.query.filter_by(email="fresh@example.com").first() is not None
+
+
+def test_bearer_auth_does_not_persist_as_cookie_session(app, client, signing_setup):
+    """A Bearer-authenticated request must not mint a persistent login
+    session: no _user_id may be written to the Flask session cookie
+    (otherwise a 15-minute JWT would become a browser-session login)."""
+    tok = _token(signing_setup, email="nopersist@example.com")
+    first = client.get("/passenger/dashboard", headers={"Authorization": f"Bearer {tok}"})
+    assert first.status_code in (200, 302)
+    with client.session_transaction() as sess:
+        assert "_user_id" not in sess
+    assert client.get_cookie("remember_token") is None

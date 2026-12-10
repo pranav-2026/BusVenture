@@ -1,7 +1,7 @@
 import os
 import secrets
 from flask import current_app, g, request, abort
-from flask_login import login_user, current_user as flask_current_user
+from flask_login import current_user as flask_current_user
 
 BETTER_AUTH_JWKS_URL = os.environ.get('BETTER_AUTH_JWKS_URL', '')
 BETTER_AUTH_ISSUER = os.environ.get('BETTER_AUTH_ISSUER', '')
@@ -33,6 +33,25 @@ def _https_required(url):
     return False
 
 
+_JWKS_CLIENTS = {}
+
+
+def _jwks_client():
+    """Return a process-wide cached PyJWKClient for the configured JWKS URL.
+
+    Caching matters: constructing a client per verification would refetch
+    the JWKS document on every authenticated request.
+    """
+    import jwt as pyjwt
+
+    url = BETTER_AUTH_JWKS_URL
+    client = _JWKS_CLIENTS.get(url)
+    if client is None:
+        client = pyjwt.PyJWKClient(url, cache_keys=True, lifespan=3600, timeout=5)
+        _JWKS_CLIENTS[url] = client
+    return client
+
+
 def _decode_jwt(token):
     """Verify a Better Auth JWT-plugin token locally via JWKS (documented method).
 
@@ -48,8 +67,7 @@ def _decode_jwt(token):
     if not _https_required(BETTER_AUTH_JWKS_URL):
         current_app.logger.error('Better Auth JWKS URL must use HTTPS')
         return None
-    client = pyjwt.PyJWKClient(BETTER_AUTH_JWKS_URL, cache_keys=True, lifespan=3600)
-    signing_key = client.get_signing_key_from_jwt(token)
+    signing_key = _jwks_client().get_signing_key_from_jwt(token)
     return pyjwt.decode(
         token,
         signing_key,
@@ -158,22 +176,24 @@ def _get_better_auth_user(token):
 def init_better_auth_app(app):
     # Reuse the application's existing LoginManager (see app/extensions.py).
     # Its single user_loader is registered in app/__init__.py; do not register
-    # a competing loader here.
+    # a competing loader here. Bearer tokens are handled via request_loader
+    # (NOT login_user): a short-lived JWT must not mint a long-lived Flask
+    # session cookie that outlives the token. Flask-Login consults the
+    # cookie session first, so cookie precedence is preserved.
+    from .extensions import login_manager
+
+    @login_manager.request_loader
+    def _load_bearer_user(req):
+        auth_header = req.headers.get('Authorization', '')
+        if auth_header.startswith('Bearer '):
+            return _get_better_auth_user(auth_header[7:])
+        return None
+
     @app.before_request
     def better_auth_before_request():
-        # An existing valid cookie session always wins: a Bearer header
-        # (valid, invalid or expired) must never replace, downgrade or
-        # log out that identity. Bearer auth only applies when anonymous.
         if flask_current_user.is_authenticated:
             g.user = flask_current_user._get_current_object()
             return
-        auth_header = request.headers.get('Authorization', '')
-        if auth_header.startswith('Bearer '):
-            user = _get_better_auth_user(auth_header[7:])
-            if user:
-                login_user(user)
-                g.user = user
-                return
         from flask_login import AnonymousUserMixin
         g.user = AnonymousUserMixin()
 
@@ -184,14 +204,8 @@ def better_auth_required(f):
     from functools import wraps
     @wraps(f)
     def decorated_function(*args, **kwargs):
-        auth_header = request.headers.get('Authorization', '')
-        if flask_current_user.is_authenticated:
-            pass  # cookie session (or before_request Bearer login) already valid
-        elif auth_header.startswith('Bearer '):
-            user = _get_better_auth_user(auth_header[7:])
-            if user:
-                login_user(user)
-                g.user = user
+        # current_user resolves cookie session first, then the Bearer
+        # request_loader; no login_user call (no persistent cookie minted).
         if not flask_current_user.is_authenticated:
             abort(401, 'Unauthorized')
         return f(*args, **kwargs)
