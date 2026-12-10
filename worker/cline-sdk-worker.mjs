@@ -139,6 +139,9 @@ export function validateToolPoliciesAgainstSdkCatalog(
     if (!entry || typeof entry.id !== "string" || entry.id.length === 0) {
       throw new Error("SDK builtin tool catalog contains a malformed entry; refusing to run");
     }
+    if (catalogIds.has(entry.id)) {
+      throw new Error(`SDK builtin tool catalog contains duplicate id "${entry.id}"; refusing to run`);
+    }
     catalogIds.add(entry.id);
   }
   for (const toolId of Object.keys(SECURITY_TOOL_POLICIES)) {
@@ -476,15 +479,24 @@ export async function createIsolatedWorkspace(sourceRoot, authorizedFiles) {
         // the inode comparison above; any other error fails closed.
         // (" (deleted)" suffix = file unlinked after open; the handle
         // still holds the verified inode, so strip before comparing.)
+        let procFdAvailable = false;
         try {
-          const fdPath = (await fsPromises.realpath(`/proc/self/fd/${handle.fd}`))
-            .replace(/ \(deleted\)$/, "");
+          await fsPromises.stat("/proc/self/fd");
+          procFdAvailable = true;
+        } catch (error) {
+          // Only an absent /proc fd directory permits skipping this
+          // supplementary pin (for example, on non-Linux platforms).
+          // If the directory exists but the descriptor cannot be read,
+          // readlink below fails closed rather than silently skipping.
+          if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;
+        }
+        if (procFdAvailable) {
+          // readlink preserves the " (deleted)" marker for an unlinked
+          // but still-open descriptor; realpath would throw ENOENT here.
+          const fdTarget = await fsPromises.readlink(`/proc/self/fd/${handle.fd}`);
+          const fdPath = fdTarget.replace(/ \\(deleted\\)$/, "");
           if (fdPath !== realSourcePath) {
             throw new Error(`Source changed during copy validation: ${relPath}`);
-          }
-        } catch (error) {
-          if (error.code !== "ENOENT" && error.code !== "ENOTDIR") {
-            throw error;
           }
         }
         if (opened.size > MAX_COPY_BYTES) {
