@@ -1344,3 +1344,34 @@ test("SDK catalog guard: duplicate tool IDs fail closed", async () => {
     /duplicate id/
   );
 });
+
+
+test("createIsolatedWorkspace: descriptor verification fails closed when /proc fd readlink fails", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const srcRoot = await fs.promises.mkdtemp(path.join(os.tmpdir(), "iso-fd-src-"));
+  const originalReadlink = fs.promises.readlink;
+  try {
+    await fs.promises.writeFile(path.join(srcRoot, "file.txt"), "safe");
+    let intercepted = false;
+    fs.promises.readlink = async (target, ...args) => {
+      if (String(target).startsWith("/proc/self/fd/")) {
+        intercepted = true;
+        const error = new Error("simulated descriptor lookup failure");
+        error.code = "ENOENT";
+        throw error;
+      }
+      return originalReadlink.call(fs.promises, target, ...args);
+    };
+    if (process.platform === "linux") {
+      await assert.rejects(
+        createIsolatedWorkspace(srcRoot, ["file.txt"]),
+        /simulated descriptor lookup failure/
+      );
+      assert.equal(intercepted, true);
+    }
+  } finally {
+    fs.promises.readlink = originalReadlink;
+    await fs.promises.rm(srcRoot, { recursive: true, force: true });
+  }
+});
