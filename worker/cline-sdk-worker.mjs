@@ -2,7 +2,7 @@ import path from "node:path";
 import fs from "node:fs";
 import os from "node:os";
 import { ClineCore } from "@cline/sdk";
-import { getWorkspaceRoot, isProtectedPath, isAuthorizedCorrectionPath, normalizePrChangedFiles, resolveRealPath } from "./cline-worker.mjs";
+import { getWorkspaceRoot, isProtectedPath, isAuthorizedCorrectionPath, isProtectedSegment, normalizePrChangedFiles, resolveRealPath } from "./cline-worker.mjs";
 
 /**
  * BusVenture Cline SDK Worker - Stage B Implementation (Security Hardened)
@@ -339,6 +339,26 @@ export async function createIsolatedWorkspace(sourceRoot, authorizedFiles) {
         throw new Error(`Refusing to copy protected source path: ${relPath}`);
       }
 
+      // Handle-based copy (closes the lstat->copyFile TOCTOU race for
+      // the final path component):
+      //  1. lstat records the expected (device, inode) - symlink sources
+      //     are refused outright, before any open.
+      //  2. The file is opened with O_NOFOLLOW where the platform
+      //     supports it, so substituting a symlink at the final
+      //     component after the lstat fails the open (ELOOP) instead of
+      //     being followed.
+      //  3. fstat on the OPEN HANDLE must match the lstat identity and
+      //     be a regular file - a parent-directory swap between lstat
+      //     and open that lands on a different file is detected by the
+      //     inode/dev mismatch. (A swap to a hardlink of the same inode
+      //     yields identical bytes, so it cannot leak different content.)
+      //  4. Bytes are read FROM THE VERIFIED HANDLE, never by re-looking
+      //     up the path, so later substitutions cannot affect the copy.
+      // Residual limitation: Node has no openat(), so parent components
+      // cannot be pinned by handle; the inode check above is the
+      // detection mechanism for that residual window, and any mismatch
+      // or unexpected filesystem error fails closed.
+      const MAX_COPY_BYTES = 16 * 1024 * 1024;
       let lst;
       try {
         lst = await fsPromises.lstat(sourcePath);
@@ -352,9 +372,6 @@ export async function createIsolatedWorkspace(sourceRoot, authorizedFiles) {
         throw error;
       }
 
-      // A symlink source is never copied, even if its target is inside
-      // the workspace: copying would follow it across the boundary we
-      // just revalidated, and legitimate correction targets are files.
       if (lst.isSymbolicLink()) {
         throw new Error(`Refusing to copy symlink source: ${relPath}`);
       }
@@ -371,8 +388,33 @@ export async function createIsolatedWorkspace(sourceRoot, authorizedFiles) {
         throw new Error(`Source resolves outside workspace: ${relPath}`);
       }
 
-      await fsPromises.mkdir(path.dirname(destPath), { recursive: true });
-      await fsPromises.copyFile(sourcePath, destPath);
+      const nofollow = fs.constants.O_NOFOLLOW ?? 0;
+      let handle;
+      try {
+        handle = await fsPromises.open(sourcePath, fs.constants.O_RDONLY | nofollow);
+      } catch (error) {
+        if (error.code === "ELOOP") {
+          throw new Error(`Refusing to copy symlink source: ${relPath}`);
+        }
+        throw error;
+      }
+      try {
+        const opened = await handle.stat();
+        if (!opened.isFile()) {
+          throw new Error(`Refusing to copy non-file source: ${relPath}`);
+        }
+        if (opened.dev !== lst.dev || opened.ino !== lst.ino) {
+          throw new Error(`Source changed during copy validation: ${relPath}`);
+        }
+        if (opened.size > MAX_COPY_BYTES) {
+          throw new Error(`Source file too large to copy: ${relPath}`);
+        }
+        const content = await handle.readFile();
+        await fsPromises.mkdir(path.dirname(destPath), { recursive: true });
+        await fsPromises.writeFile(destPath, content);
+      } finally {
+        await handle.close().catch(() => {});
+      }
     }
   } catch (error) {
     await cleanup().catch(() => {});
@@ -449,12 +491,32 @@ export async function generatePatch(sourceRoot, isolatedRoot, authorizedFiles) {
     const originalPath = path.resolve(sourceRoot, relPath);
     const isolatedPath = path.resolve(isolatedRoot, relPath);
 
-    // Containment: neither side may escape its root via ".." segments
-    // or an absolute relPath, even though callers normally pre-validate.
+    // Containment, lexical AND real-path: neither side may escape its
+    // root via ".." segments, an absolute relPath, or a symlink (in the
+    // final component or any parent) resolving outside its root -
+    // even though callers normally pre-validate. Unexpected filesystem
+    // errors from realpath resolution (e.g. ELOOP) propagate fail-closed.
+    // Protected segments (.env/.env.*/.git/.github, any depth, checked
+    // against each side's OWN root) are likewise rejected on both the
+    // lexical and the real relative path. Not-yet-existing files (new
+    // file placeholders) still pass: resolveRealPath resolves their
+    // nearest existing ancestor and re-appends the remaining segments.
     const assertContained = (root, target) => {
-      const rel = path.relative(path.resolve(root), target);
-      if (rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel)) {
+      const lexicalRel = path.relative(path.resolve(root), target);
+      if (lexicalRel === ".." || lexicalRel.startsWith(".." + path.sep) || path.isAbsolute(lexicalRel)) {
         throw new Error(`generatePatch: path escapes its root: ${relPath}`);
+      }
+      if (lexicalRel.split(path.sep).some(isProtectedSegment)) {
+        throw new Error(`generatePatch: path is protected: ${relPath}`);
+      }
+      const realRoot = resolveRealPath(root);
+      const realTarget = resolveRealPath(target);
+      if (realTarget !== realRoot && !realTarget.startsWith(realRoot + path.sep)) {
+        throw new Error(`generatePatch: path escapes its root (real path): ${relPath}`);
+      }
+      const realRel = path.relative(realRoot, realTarget);
+      if (realRel.split(path.sep).some(isProtectedSegment)) {
+        throw new Error(`generatePatch: path is protected: ${relPath}`);
       }
     };
     assertContained(sourceRoot, originalPath);
@@ -491,14 +553,16 @@ const UNTRUSTED_DESCRIPTION_TAG = "untrusted_correction_description";
 const UNTRUSTED_FILE_TAG = "untrusted_file_content";
 
 /**
- * Neutralize delimiter breakouts in untrusted text: any embedded closing
- * tag for our untrusted blocks is escaped so the content cannot
- * terminate its own block and pose as trusted instructions.
+ * Neutralize delimiter forgeries in untrusted text: BOTH embedded closing
+ * tags (which would terminate a block) and embedded opening tags (which
+ * would forge additional prompt sections) for our untrusted blocks are
+ * escaped, so untrusted content can neither break out of its block nor
+ * impersonate trusted structure.
  */
 function neutralizeDelimiters(text) {
   return String(text ?? "").replace(
-    new RegExp(`</\\s*(${UNTRUSTED_DESCRIPTION_TAG}|${UNTRUSTED_FILE_TAG})`, "gi"),
-    "<\\/untrusted_$1"
+    new RegExp(`<\\/?\\s*(${UNTRUSTED_DESCRIPTION_TAG}|${UNTRUSTED_FILE_TAG})`, "gi"),
+    (_match, tag) => `<\\/${tag}`
   );
 }
 
@@ -507,7 +571,39 @@ function escapePathAttribute(value) {
 }
 
 export function buildCorrectionPrompt(correction, authorizedFiles) {
-  const description = neutralizeDelimiters(correction?.description ?? "");
+  // Deliberate validation: malformed exported-function input must raise
+  // a clear TypeError here, never an uncontrolled property-access crash
+  // partway through prompt construction. File contents are never
+  // included in these error messages.
+  if (!correction || typeof correction !== "object" || Array.isArray(correction)) {
+    throw new TypeError("buildCorrectionPrompt: correction must be an object");
+  }
+  if (!Number.isSafeInteger(correction.prNumber) ||
+      correction.prNumber < 1 || correction.prNumber > MAX_PR_NUMBER) {
+    throw new TypeError("buildCorrectionPrompt: prNumber must be a positive integer");
+  }
+  if (typeof correction.description !== "string" ||
+      correction.description.trim().length === 0 ||
+      correction.description.length > MAX_DESCRIPTION_LENGTH) {
+    throw new TypeError("buildCorrectionPrompt: description must be a non-empty string within length limit");
+  }
+  if (!Array.isArray(authorizedFiles)) {
+    throw new TypeError("buildCorrectionPrompt: authorizedFiles must be an array");
+  }
+  for (let i = 0; i < authorizedFiles.length; i++) {
+    const f = authorizedFiles[i];
+    if (!f || typeof f !== "object" || Array.isArray(f)) {
+      throw new TypeError(`buildCorrectionPrompt: authorizedFiles[${i}] must be an object`);
+    }
+    if (typeof f.path !== "string" || f.path.trim().length === 0 || f.path.includes("\0")) {
+      throw new TypeError(`buildCorrectionPrompt: authorizedFiles[${i}] missing or invalid path`);
+    }
+    if (typeof f.content !== "string") {
+      throw new TypeError(`buildCorrectionPrompt: authorizedFiles[${i}] missing or invalid content`);
+    }
+  }
+
+  const description = neutralizeDelimiters(correction.description);
   const fileSections = authorizedFiles.map(f => {
     return `<${UNTRUSTED_FILE_TAG} path="${escapePathAttribute(f.path)}">\n${neutralizeDelimiters(f.content)}\n</${UNTRUSTED_FILE_TAG}>`;
   }).join("\n\n");
@@ -604,16 +700,71 @@ export async function processCorrection(correction, prChangedFiles, options = {}
       : "Session failed. No changes were applied to the live tree.",
   });
 
+  // Bounded, best-effort disposal: never hangs the lifecycle and never
+  // masks the real result/error (all failures swallowed).
+  const disposeBounded = async (client) => {
+    if (!client || typeof client.dispose !== "function") return;
+    try {
+      await Promise.race([
+        client.dispose(),
+        new Promise((_, reject) => {
+          const t = setTimeout(() => reject(new Error("dispose timed out")), 10000);
+          t.unref?.();
+        }),
+      ]);
+    } catch { /* best-effort disposal */ }
+  };
+
   try {
+    // STEP 4a: Arm the lifecycle timeout BEFORE client creation so it
+    // bounds the ENTIRE lifecycle - ClineCore.create()/clineFactory(),
+    // subscription, start(), and the completion wait. (Subscription
+    // itself is a synchronous SDK call; a synchronous hang cannot be
+    // timed out from within the same thread.) On timeout: stop the
+    // session if one exists WITHOUT awaiting stop() (a hung stop must
+    // not delay the result), then reject the shared timeout promise.
+    let settled = false;
+    let modelResponse = "";
+    let resolveCompletion;
+    let rejectCompletion;
+    let createTimedOut = false;
+
+    const completionPromise = new Promise((resolve, reject) => {
+      resolveCompletion = resolve;
+      rejectCompletion = reject;
+    });
+
+    let rejectTimeout;
+    const timeoutPromise = new Promise((_, reject) => { rejectTimeout = reject; });
+    timeoutHandle = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      createTimedOut = true;
+      if (sessionId && cline) {
+        try { void cline.stop(sessionId).catch(() => {}); } catch { /* best effort */ }
+      }
+      const error = new Error(`Session timed out after ${timeoutMs} ms`);
+      error.code = "SESSION_TIMEOUT";
+      rejectTimeout(error);
+    }, timeoutMs);
+    timeoutHandle.unref?.();
+
     // STEP 4: Create Cline instance with toolPolicies enforced at the
-    // instance level as well as per-session (STEP 7).
+    // instance level as well as per-session (STEP 7). Creation is raced
+    // against the timeout; if the client arrives AFTER the timeout won,
+    // the late-created client is disposed by the handler below and is
+    // never subscribed, started, or allowed to change the settled result.
     const createCline = options.clineFactory ??
       (async (factoryOptions) => ClineCore.create(factoryOptions));
-    cline = await createCline({
+    const createPromise = createCline({
       clientName: "busventure-cline-worker",
       backendMode: "local",
       toolPolicies: SECURITY_TOOL_POLICIES,
     });
+    createPromise.then((lateClient) => {
+      if (createTimedOut) void disposeBounded(lateClient);
+    }, () => { /* creation failure is handled by the race below */ });
+    cline = await Promise.race([createPromise, timeoutPromise]);
 
     // STEP 5: Build prompt WITH file contents (fixes missing context issue)
     const prompt = buildCorrectionPrompt(correction, validation.authorizedFiles);
@@ -624,15 +775,6 @@ export async function processCorrection(correction, prChangedFiles, options = {}
     // one session) and acted on immediately - an "ended" event fired
     // during start() is therefore never lost. Once the id is known,
     // events for any other session are ignored.
-    let settled = false;
-    let modelResponse = "";
-    let resolveCompletion;
-    let rejectCompletion;
-
-    const completionPromise = new Promise((resolve, reject) => {
-      resolveCompletion = resolve;
-      rejectCompletion = reject;
-    });
 
     unsubscribe = cline.subscribe((event) => {
       const eventSessionId = event.payload?.sessionId;
@@ -655,25 +797,6 @@ export async function processCorrection(correction, prChangedFiles, options = {}
         rejectCompletion(new Error("Session error: agent_error"));
       }
     });
-
-    // STEP 7a: Arm the timeout BEFORE start() so a hung start() is also
-    // bounded, not just a hung completion wait. On timeout the session
-    // is stopped (stop terminates; abort would only cancel one tool
-    // call) WITHOUT awaiting stop() - a hung stop() must not delay the
-    // timeout result. Disposal in the finally block is the backstop.
-    let rejectTimeout;
-    const timeoutPromise = new Promise((_, reject) => { rejectTimeout = reject; });
-    timeoutHandle = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      if (sessionId) {
-        try { void cline.stop(sessionId).catch(() => {}); } catch { /* best effort */ }
-      }
-      const error = new Error(`Session timed out after ${timeoutMs} ms`);
-      error.code = "SESSION_TIMEOUT";
-      rejectTimeout(error);
-    }, timeoutMs);
-    timeoutHandle.unref?.();
 
     // STEP 7: Start session with ENFORCED tool policies. The prompt is
     // StartSessionInput.prompt; toolPolicies is a top-level field.
@@ -698,7 +821,7 @@ export async function processCorrection(correction, prChangedFiles, options = {}
 
     sessionId = session.sessionId;
 
-    // STEP 8: Wait for completion (same timeout promise as STEP 7a).
+    // STEP 8: Wait for completion (same timeout promise as STEP 4a).
 
     try {
       await Promise.race([completionPromise, timeoutPromise]);
@@ -738,15 +861,7 @@ export async function processCorrection(correction, prChangedFiles, options = {}
       try { unsubscribe(); } catch { /* already unsubscribed */ }
     }
     if (cline) {
-      try {
-        await Promise.race([
-          cline.dispose(),
-          new Promise((_, reject) => {
-            const t = setTimeout(() => reject(new Error("dispose timed out")), 10000);
-            t.unref?.();
-          }),
-        ]);
-      } catch { /* best-effort disposal */ }
+      await disposeBounded(cline);
     }
     await cleanup().catch(() => {});
   }
@@ -755,8 +870,9 @@ export async function processCorrection(correction, prChangedFiles, options = {}
 /**
  * Get worker configuration status (without secrets).
  * Never includes the OpenRouter API key - only whether one is set.
- * The key is read internally by validateWorkerConfiguration() solely
- * to pass it to the SDK session config; it is never logged here.
+ * The key is read internally by processCorrection() (after
+ * validateWorkerConfiguration() has proved it is set) solely to pass
+ * it to the SDK session config; it is never returned or logged here.
  */
 export function getWorkerStatus() {
   return {
