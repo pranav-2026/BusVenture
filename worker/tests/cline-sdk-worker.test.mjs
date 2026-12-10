@@ -1333,3 +1333,14 @@ test("catalog guard: unknown SDK tools and stale policy keys fail closed", async
   assert.throws(() => validateToolPoliciesAgainstSdkCatalog([]), /empty or invalid/);
   assert.throws(() => validateToolPoliciesAgainstSdkCatalog([{ description: "no id" }]), /malformed/);
 });
+
+
+test("SDK catalog guard: duplicate tool IDs fail closed", async () => {
+  const sdk = await import("@cline/sdk");
+  const catalog = sdk.getCoreBuiltinToolCatalog();
+  assert.ok(catalog.length > 0);
+  assert.throws(
+    () => validateToolPoliciesAgainstSdkCatalog([...catalog, { ...catalog[0] }]),
+    /duplicate id/
+  );
+});
