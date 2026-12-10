@@ -494,7 +494,7 @@ export async function createIsolatedWorkspace(sourceRoot, authorizedFiles) {
           // readlink preserves the " (deleted)" marker for an unlinked
           // but still-open descriptor; realpath would throw ENOENT here.
           const fdTarget = await fsPromises.readlink(`/proc/self/fd/${handle.fd}`);
-          const fdPath = fdTarget.replace(/ \\(deleted\\)$/, "");
+          const fdPath = fdTarget.replace(/ \(deleted\)$/, "");
           if (fdPath !== realSourcePath) {
             throw new Error(`Source changed during copy validation: ${relPath}`);
           }
