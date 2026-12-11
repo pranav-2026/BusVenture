@@ -415,3 +415,36 @@ def test_env_read_at_call_time_not_import_time(app, client, monkeypatch):
     # And with nothing set anywhere, fails closed to empty.
     monkeypatch.delenv("BETTER_AUTH_JWKS_URL", raising=False)
     assert ba._ba_env("BETTER_AUTH_JWKS_URL") == ""
+
+
+def test_verified_email_change_adopted(app, client, signing_setup):
+    tok1 = _token(signing_setup, email="before@example.com")
+    client.get("/passenger/dashboard", headers={"Authorization": f"Bearer {tok1}"})
+    tok2 = _token(signing_setup, email="after@example.com")  # same sub (ba-user-1)
+    # NOTE: HTTP-level re-verification in the same test would be masked by the
+    # preserved app context (g._login_user); exercise verification directly.
+    user = ba.verify_better_auth_token(tok2)
+    assert user is not None and user.email == "after@example.com"
+    from app.models import User
+    assert User.query.filter_by(email="after@example.com").first() is not None
+    assert User.query.filter_by(email="before@example.com").first() is None
+
+
+def test_email_change_conflict_rejected(app, client, signing_setup):
+    from app.extensions import db
+    from app.models import User
+
+    other = User(name="Other", email="taken@example.com", role="passenger", status="active")
+    other.set_password("password12345")
+    db.session.add(other)
+    db.session.commit()
+    tok1 = _token(signing_setup, email="mine@example.com")
+    client.get("/passenger/dashboard", headers={"Authorization": f"Bearer {tok1}"})
+    tok2 = _token(signing_setup, email="taken@example.com")
+    assert ba.verify_better_auth_token(tok2) is None
+
+
+def test_ba_env_empty_env_var_wins(monkeypatch):
+    monkeypatch.setattr(ba, "BETTER_AUTH_JWKS_URL", "https://module.example.test/jwks")
+    monkeypatch.setenv("BETTER_AUTH_JWKS_URL", "")
+    assert ba._ba_env("BETTER_AUTH_JWKS_URL") == ""

@@ -33,11 +33,14 @@ BETTER_AUTH_JWT_ALGORITHM = os.environ.get('BETTER_AUTH_JWT_ALGORITHM', 'EdDSA')
 def _ba_env(name, default=''):
     """Read Better Auth config at call time, not only at import.
 
-    Environment wins when set (production); the module-level value (which
-    tests monkeypatch) is the fallback. This avoids import-time freezing
-    when the process environment is populated after module import.
+    An explicitly present environment variable wins even when empty (so
+    operators can deliberately clear a value); only when the variable is
+    entirely absent does the module-level fallback (monkeypatched by tests)
+    apply. Avoids import-time freezing when env is populated after import.
     """
-    return os.environ.get(name) or globals().get(name, '') or default
+    if name in os.environ:
+        return os.environ[name]
+    return globals().get(name, '') or default
 
 
 def _https_required(url):
@@ -59,23 +62,30 @@ def _https_required(url):
     return False
 
 
+import threading as _threading
+
 _JWKS_CLIENTS = {}
+_JWKS_LOCK = _threading.Lock()
 
 
 def _jwks_client():
     """Return a process-wide cached PyJWKClient for the configured JWKS URL.
 
     Caching matters: constructing a client per verification would refetch
-    the JWKS document on every authenticated request.
+    the JWKS document on every authenticated request. Population is guarded
+    by a lock (multi-threaded WSGI), and only the currently configured URL
+    is retained so runtime URL changes cannot leak stale clients.
     """
     import jwt as pyjwt
 
     url = _ba_env('BETTER_AUTH_JWKS_URL')
-    client = _JWKS_CLIENTS.get(url)
-    if client is None:
-        client = pyjwt.PyJWKClient(url, cache_keys=True, lifespan=3600, timeout=5)
-        _JWKS_CLIENTS[url] = client
-    return client
+    with _JWKS_LOCK:
+        client = _JWKS_CLIENTS.get(url)
+        if client is None:
+            _JWKS_CLIENTS.clear()
+            client = pyjwt.PyJWKClient(url, cache_keys=True, lifespan=3600, timeout=5)
+            _JWKS_CLIENTS[url] = client
+        return client
 
 
 def _decode_jwt(token):
@@ -140,8 +150,21 @@ def verify_better_auth_token(token):
             user = User.query.filter_by(external_subject=subject).first()
             if user:
                 if user.email != email:
-                    current_app.logger.warning('Better Auth subject/email mismatch')
-                    return None
+                    # Verified email changed at the provider: adopt it only
+                    # if no other account owns the new address.
+                    owner = User.query.filter_by(email=email).first()
+                    if owner is not None and owner.id != user.id:
+                        current_app.logger.warning('Better Auth email change conflicts with existing account')
+                        return None
+                    old_email = user.email
+                    user.email = email
+                    try:
+                        db.session.commit()
+                        current_app.logger.info('Better Auth email updated for subject')
+                    except Exception:
+                        db.session.rollback()
+                        current_app.logger.warning('Better Auth email update failed; keeping %s', old_email)
+                        return None
                 return user
             by_email = User.query.filter_by(email=email).first()
             if by_email:
