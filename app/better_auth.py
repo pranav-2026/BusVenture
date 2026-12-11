@@ -4,18 +4,21 @@ from flask import current_app, g, request, abort
 from flask_login import current_user as flask_current_user
 
 
-class _AnonymousUserMixin:
-    """Anonymous user mixin with safe defaults for template rendering.
+def _is_unique_violation(exc):
+    """True if a SQLAlchemy IntegrityError is a unique-constraint violation.
 
-    Ensures that template expressions like {{ user.id or 'anonymous' }}
-    never raise AttributeError or return None unexpectedly.
+    Works across drivers: PostgreSQL via psycopg v3 reports SQLSTATE 23505
+    (UniqueViolation); SQLite reports 'UNIQUE constraint failed'. SQLAlchemy
+    wraps the DBAPI error as exc.orig, so inspect that, not str(exc) alone.
     """
-
-    is_authenticated = False
-    is_anonymous = True
-    is_active = True
-    get_id = lambda self: None  # type: ignore
-
+    orig = getattr(exc, 'orig', exc)
+    sqlstate = getattr(orig, 'sqlstate', None) or getattr(orig, 'pgcode', None)
+    if sqlstate == '23505':
+        return True
+    if 'unique' in type(orig).__name__.lower():
+        return True
+    msg = str(orig).lower()
+    return 'unique constraint failed' in msg or 'duplicate key' in msg or 'uniqueviolation' in msg
 
 
 BETTER_AUTH_JWKS_URL = os.environ.get('BETTER_AUTH_JWKS_URL', '')
@@ -146,21 +149,19 @@ def verify_better_auth_token(token):
                 return None
             # Role/status are NEVER taken from the identity provider payload:
             # default to passenger; operator/admin require server-side approval.
-            # Race‑safe provisioning: retry up to 3 times so a concurrent request
-            # that commits first doesn't cause our commit to fail silently or raise.
-            new_user = None
-            for _try in range(3):
-                # Double‑check before each attempt so we pick up any user another request just created.
+            # Race-safe provisioning: if a concurrent request commits the same
+            # subject/email first, our commit raises a unique violation; roll
+            # back, re-query by subject, and return that user only when both
+            # subject and email match. Exhaustion fails closed (None).
+            from sqlalchemy.exc import IntegrityError as _SAIntegrityError
+
+            for _attempt in range(3):
                 existing = User.query.filter_by(external_subject=subject).first()
                 if existing:
                     if existing.email != email:
-                        current_app.logger.warning(
-                            'Better Auth linking refused: pre-existing local account '\
-                            'requires explicit linking process'
-                        )
+                        current_app.logger.warning('Better Auth subject/email mismatch')
                         return None
                     return existing
-
                 new_user = User(
                     name=(data.get('name') or '').strip() or 'Passenger',
                     email=email,
@@ -175,19 +176,22 @@ def verify_better_auth_token(token):
                 try:
                     db.session.commit()
                     return new_user
-                except Exception as _e:
+                except _SAIntegrityError as e:
                     db.session.rollback()
-                    # Unique‑constraint violation on external_subject or email means another
-                    # request won the race — re‑query and return that user instead of raising.
-                    import sqlite3 as _sqlite
-                    if isinstance(_e, _sqlite.IntegrityError) and 'UNIQUE constraint failed' in str(_e):
-                        continue
-                    # Re‑raise unexpected errors (e.g. bad data, connection loss).
-                    raise
-            # Exhausted retries — treat as anonymous
-                db.session.rollback()
-                raise
-            return user
+                    if not _is_unique_violation(e):
+                        raise
+                    # Lost the race: re-query by subject and return only on
+                    # an exact subject+email match.
+                    winner = User.query.filter_by(external_subject=subject).first()
+                    if winner is not None and winner.email == email:
+                        return winner
+                    if winner is not None:
+                        current_app.logger.warning('Better Auth subject/email mismatch after race')
+                        return None
+                    # Winner may have been rolled back too; loop to retry.
+                    continue
+            current_app.logger.error('Better Auth provisioning exhausted retries; failing closed')
+            return None
     except Exception as e:
         try:
             from .extensions import db as _db
@@ -221,6 +225,18 @@ def init_better_auth_app(app):
     # session cookie that outlives the token. Flask-Login consults the
     # cookie session first, so cookie precedence is preserved.
     from .extensions import login_manager
+    from flask_login import AnonymousUserMixin
+
+    class _SafeAnonymousUser(AnonymousUserMixin):
+        """Flask-Login anonymous user with a safe id for templates.
+
+        Registered through login_manager.anonymous_user (the configured
+        mechanism) rather than ad-hoc objects assigned to g.user.
+        """
+
+        id = None
+
+    login_manager.anonymous_user = _SafeAnonymousUser
 
     @login_manager.request_loader
     def _load_bearer_user(req):
@@ -234,10 +250,9 @@ def init_better_auth_app(app):
         if flask_current_user.is_authenticated:
             g.user = flask_current_user._get_current_object()
             return
-        from .better_auth import _AnonymousUserMixin
-        g.user = _AnonymousUserMixin()
+        g.user = login_manager.anonymous_user()
 
-    app.jinja_env.globals['better_auth_verified'] = lambda: g.user.is_authenticated if hasattr(g, 'user') and g.user else False
+    app.jinja_env.globals['better_auth_verified'] = lambda: flask_current_user.is_authenticated
 
 
 def better_auth_required(f):
@@ -262,7 +277,10 @@ def role_required(*allowed_roles):
         def decorated_function(*args, **kwargs):
             current = flask_current_user
             if not current.is_authenticated:
-                abort(401, 'Authentication required')
+                from flask import make_response
+                resp = make_response('Authentication required', 401)
+                resp.headers['WWW-Authenticate'] = 'Bearer'
+                return resp
             if current.role not in allowed_roles:
                 abort(403, f'Role required: {", ".join(allowed_roles)}')
             if current.role == 'operator' and current.status not in ('approved', 'active'):

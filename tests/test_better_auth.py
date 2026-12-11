@@ -87,7 +87,7 @@ def test_expired_token_rejected(app, client, signing_setup):
     assert User.query.filter_by(email="old@example.com").first() is None
 
 
-def test_no_duplicate_verification_per_request(app, client, signing_setup):
+def test_no_duplicate_verification_per_request(app, client, signing_setup, monkeypatch):
     calls = {"count": 0}
     orig = ba._decode_jwt
 
@@ -95,18 +95,15 @@ def test_no_duplicate_verification_per_request(app, client, signing_setup):
         calls["count"] += 1
         return orig(token)
 
-    ba._decode_jwt = counting  # type: ignore
+    monkeypatch.setattr(ba, "_decode_jwt", counting)
 
     @app.route("/_ba_probe")
     @ba.better_auth_required
     def probe():
         return "ok"
 
-    try:
-        tok = _token(signing_setup)
-        resp = client.get("/_ba_probe", headers={"Authorization": f"Bearer {tok}"})
-    finally:
-        ba._decode_jwt = orig  # type: ignore
+    tok = _token(signing_setup)
+    resp = client.get("/_ba_probe", headers={"Authorization": f"Bearer {tok}"})
     assert resp.status_code == 200
     assert calls["count"] == 1
 
@@ -362,3 +359,49 @@ def test_bearer_auth_does_not_persist_as_cookie_session(app, client, signing_set
     with client.session_transaction() as sess:
         assert "_user_id" not in sess
     assert client.get_cookie("remember_token") is None
+
+
+def test_www_authenticate_header_on_401(app, client):
+    @app.route("/_ba_locked")
+    @ba.better_auth_required
+    def locked():
+        return "secret"
+
+    resp = client.get("/_ba_locked")
+    assert resp.status_code == 401
+    assert resp.headers.get("WWW-Authenticate") == "Bearer"
+
+
+def test_provisioning_idempotent_repeat_login(app, client, signing_setup):
+    """Repeat apple-to-logins with same subject must yield exactly one user."""
+    tok = _token(signing_setup, email="twice@example.com")
+    r1 = client.get("/passenger/dashboard", headers={"Authorization": f"Bearer {tok}"})
+    assert r1.status_code in (200, 302)
+    r2 = client.get("/passenger/dashboard", headers={"Authorization": f"Bearer {tok}"})
+    assert r2.status_code in (200, 302)
+    from app.models import User
+    matches = User.query.filter_by(email="twice@example.com").all()
+    assert len(matches) == 1
+
+
+def test_unique_violation_detection_psycopg_sqlstate():
+    from sqlalchemy.exc import IntegrityError as SAIntegrityError
+
+    class _FakePgOrig(Exception):
+        sqlstate = "23505"
+
+    assert ba._is_unique_violation(SAIntegrityError("INSERT", {}, _FakePgOrig("dup key"))) is True
+
+    class _FakeOther(Exception):
+        sqlstate = "22001"
+
+    assert ba._is_unique_violation(SAIntegrityError("INSERT", {}, _FakeOther("too long"))) is False
+
+
+def test_anonymous_user_safe_id(app, client):
+    from app.extensions import login_manager
+
+    anon = login_manager.anonymous_user()
+    assert anon.is_authenticated is False
+    assert anon.id is None
+    assert anon.get_id() is None
