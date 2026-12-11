@@ -405,3 +405,13 @@ def test_anonymous_user_safe_id(app, client):
     assert anon.is_authenticated is False
     assert anon.id is None
     assert anon.get_id() is None
+
+
+def test_env_read_at_call_time_not_import_time(app, client, monkeypatch):
+    """Env vars set after import must be honored (no import-time freeze)."""
+    monkeypatch.setattr(ba, "BETTER_AUTH_JWKS_URL", "")
+    monkeypatch.setenv("BETTER_AUTH_JWKS_URL", "https://late.example.test/jwks")
+    assert ba._ba_env("BETTER_AUTH_JWKS_URL") == "https://late.example.test/jwks"
+    # And with nothing set anywhere, fails closed to empty.
+    monkeypatch.delenv("BETTER_AUTH_JWKS_URL", raising=False)
+    assert ba._ba_env("BETTER_AUTH_JWKS_URL") == ""

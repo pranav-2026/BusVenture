@@ -28,8 +28,16 @@ BETTER_AUTH_AUDIENCE = os.environ.get('BETTER_AUTH_AUDIENCE', '')
 # (Ed25519). Only this single algorithm is accepted; override only to match
 # the provider's configured keyPairConfig.alg.
 BETTER_AUTH_JWT_ALGORITHM = os.environ.get('BETTER_AUTH_JWT_ALGORITHM', 'EdDSA')
-# Deprecated: the previous invented introspection endpoint is no longer used.
-BETTER_AUTH_VERIFICATION_URL = os.environ.get('BETTER_AUTH_VERIFICATION_URL', '')
+
+
+def _ba_env(name, default=''):
+    """Read Better Auth config at call time, not only at import.
+
+    Environment wins when set (production); the module-level value (which
+    tests monkeypatch) is the fallback. This avoids import-time freezing
+    when the process environment is populated after module import.
+    """
+    return os.environ.get(name) or globals().get(name, '') or default
 
 
 def _https_required(url):
@@ -62,7 +70,7 @@ def _jwks_client():
     """
     import jwt as pyjwt
 
-    url = BETTER_AUTH_JWKS_URL
+    url = _ba_env('BETTER_AUTH_JWKS_URL')
     client = _JWKS_CLIENTS.get(url)
     if client is None:
         client = pyjwt.PyJWKClient(url, cache_keys=True, lifespan=3600, timeout=5)
@@ -79,19 +87,23 @@ def _decode_jwt(token):
     """
     import jwt as pyjwt
 
-    if not (BETTER_AUTH_JWKS_URL and BETTER_AUTH_ISSUER and BETTER_AUTH_AUDIENCE):
+    jwks_url = _ba_env('BETTER_AUTH_JWKS_URL')
+    issuer = _ba_env('BETTER_AUTH_ISSUER')
+    audience = _ba_env('BETTER_AUTH_AUDIENCE')
+    algorithm = _ba_env('BETTER_AUTH_JWT_ALGORITHM', 'EdDSA')
+    if not (jwks_url and issuer and audience):
         current_app.logger.error('Better Auth JWT verification not configured (JWKS URL/issuer/audience)')
         return None
-    if not _https_required(BETTER_AUTH_JWKS_URL):
+    if not _https_required(jwks_url):
         current_app.logger.error('Better Auth JWKS URL must use HTTPS')
         return None
     signing_key = _jwks_client().get_signing_key_from_jwt(token)
     return pyjwt.decode(
         token,
         signing_key,
-        algorithms=[BETTER_AUTH_JWT_ALGORITHM],
-        issuer=BETTER_AUTH_ISSUER,
-        audience=BETTER_AUTH_AUDIENCE,
+        algorithms=[algorithm],
+        issuer=issuer,
+        audience=audience,
         options={'require': ['exp', 'iss', 'aud', 'sub']},
     )
 
