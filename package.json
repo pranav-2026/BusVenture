@@ -1,0 +1,28 @@
+{
+  "name": "workspace",
+  "version": "1.0.0",
+  "description": "BusVenture is a lightweight Flask + SQLite bus-booking learning application. It has original red/white branding, passenger/operator/admin roles, database-backed trips, demo payments and downloadable tickets. This is a local demonstration project, **not a production-ready commercial ticketing system**. Do not collect real payment credentials or rely on it for real passenger operations.",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs",
+    "test": "tests"
+  },
+  "scripts": {
+    "test": "node --test worker/tests/cline-worker.test.mjs worker/tests/cline-sdk-worker.test.mjs scripts/cline_kilo_intake.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pranav-2026/BusVenture.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/pranav-2026/BusVenture/issues"
+  },
+  "homepage": "https://github.com/pranav-2026/BusVenture#readme",
+  "dependencies": {
+    "@cline/sdk": "^0.2.2"
+  }
+}
