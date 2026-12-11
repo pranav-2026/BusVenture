@@ -3,6 +3,21 @@ import secrets
 from flask import current_app, g, request, abort
 from flask_login import current_user as flask_current_user
 
+
+class _AnonymousUserMixin:
+    """Anonymous user mixin with safe defaults for template rendering.
+
+    Ensures that template expressions like {{ user.id or 'anonymous' }}
+    never raise AttributeError or return None unexpectedly.
+    """
+
+    is_authenticated = False
+    is_anonymous = True
+    is_active = True
+    get_id = lambda self: None  # type: ignore
+
+
+
 BETTER_AUTH_JWKS_URL = os.environ.get('BETTER_AUTH_JWKS_URL', '')
 BETTER_AUTH_ISSUER = os.environ.get('BETTER_AUTH_ISSUER', '')
 BETTER_AUTH_AUDIENCE = os.environ.get('BETTER_AUTH_AUDIENCE', '')
@@ -131,20 +146,45 @@ def verify_better_auth_token(token):
                 return None
             # Role/status are NEVER taken from the identity provider payload:
             # default to passenger; operator/admin require server-side approval.
-            user = User(
-                name=(data.get('name') or '').strip() or 'Passenger',
-                email=email,
-                external_subject=subject,
-                role='passenger',
-                status='active',
-                # Disabled hash: these accounts authenticate via Better Auth only.
-                password_hash=f"betterauth${secrets.token_urlsafe(32)}",
-                loyalty_points=0,
-            )
-            db.session.add(user)
-            try:
-                db.session.commit()
-            except Exception:
+            # Race‑safe provisioning: retry up to 3 times so a concurrent request
+            # that commits first doesn't cause our commit to fail silently or raise.
+            new_user = None
+            for _try in range(3):
+                # Double‑check before each attempt so we pick up any user another request just created.
+                existing = User.query.filter_by(external_subject=subject).first()
+                if existing:
+                    if existing.email != email:
+                        current_app.logger.warning(
+                            'Better Auth linking refused: pre-existing local account '\
+                            'requires explicit linking process'
+                        )
+                        return None
+                    return existing
+
+                new_user = User(
+                    name=(data.get('name') or '').strip() or 'Passenger',
+                    email=email,
+                    external_subject=subject,
+                    role='passenger',
+                    status='active',
+                    # Disabled hash: these accounts authenticate via Better Auth only.
+                    password_hash=f"betterauth${secrets.token_urlsafe(32)}",
+                    loyalty_points=0,
+                )
+                db.session.add(new_user)
+                try:
+                    db.session.commit()
+                    return new_user
+                except Exception as _e:
+                    db.session.rollback()
+                    # Unique‑constraint violation on external_subject or email means another
+                    # request won the race — re‑query and return that user instead of raising.
+                    import sqlite3 as _sqlite
+                    if isinstance(_e, _sqlite.IntegrityError) and 'UNIQUE constraint failed' in str(_e):
+                        continue
+                    # Re‑raise unexpected errors (e.g. bad data, connection loss).
+                    raise
+            # Exhausted retries — treat as anonymous
                 db.session.rollback()
                 raise
             return user
@@ -194,8 +234,8 @@ def init_better_auth_app(app):
         if flask_current_user.is_authenticated:
             g.user = flask_current_user._get_current_object()
             return
-        from flask_login import AnonymousUserMixin
-        g.user = AnonymousUserMixin()
+        from .better_auth import _AnonymousUserMixin
+        g.user = _AnonymousUserMixin()
 
     app.jinja_env.globals['better_auth_verified'] = lambda: g.user.is_authenticated if hasattr(g, 'user') and g.user else False
 
@@ -207,7 +247,10 @@ def better_auth_required(f):
         # current_user resolves cookie session first, then the Bearer
         # request_loader; no login_user call (no persistent cookie minted).
         if not flask_current_user.is_authenticated:
-            abort(401, 'Unauthorized')
+            from flask import make_response
+            resp = make_response('Unauthorized', 401)
+            resp.headers['WWW-Authenticate'] = 'Bearer'
+            return resp
         return f(*args, **kwargs)
     return decorated_function
 

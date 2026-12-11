@@ -52,14 +52,17 @@ def _token(private_key, **claims):
 
 def test_bearer_login_succeeds_and_role_is_not_trusted(app, client, signing_setup):
     tok = _token(signing_setup, role="admin", status="suspended")
-    resp = client.get("/passenger/dashboard", headers={"Authorization": f"Bearer {tok}"})
-    assert resp.status_code in (200, 302)
+    try:
+        resp = client.get("/passenger/dashboard", headers={"Authorization": f"Bearer {tok}"})
+    except Exception as e:
+        raise AssertionError(f"client.get() raised {type(e).__name__}: {e}") from None
+    assert resp.status_code in (200, 302), f"expected 200/302, got {resp.status_code}"
     from app.models import User
 
     user = User.query.filter_by(email="prov@example.com").first()
-    assert user is not None
-    assert user.role == "passenger"  # provider role must be ignored
-    assert user.status == "active"
+    assert user is not None, "expected user to exist in the database"
+    assert user.role == "passenger", f"expected passenger role, got {user.role}"
+    assert user.status == "active", f"expected active status, got {user.status}"
 
 
 def test_unverified_email_rejected(app, client, signing_setup):
