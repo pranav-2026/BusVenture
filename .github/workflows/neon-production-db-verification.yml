@@ -59,8 +59,9 @@ jobs:
               raise SystemExit("Refusing to continue: database name is not neondb.")
 
           query = parse_qs(parsed.query)
-          if query.get("sslmode") and query["sslmode"][-1] not in {"require", "verify-ca", "verify-full"}:
-              raise SystemExit("Refusing to continue: PostgreSQL SSL mode is not secure.")
+          ssl_modes = query.get("sslmode", [])
+          if not ssl_modes or ssl_modes[-1] not in {"require", "verify-ca", "verify-full"}:
+              raise SystemExit("Refusing to continue: set sslmode=require (or verify-ca/verify-full) in the Neon connection string.")
 
           print("Production connection target validated (hostname and database only; credentials are not displayed).")
           print("Expected Neon branch ID for this run: " + os.environ["EXPECTED_BRANCH_ID"])
