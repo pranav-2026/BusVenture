@@ -1,0 +1,129 @@
+name: Neon Production Database Verification
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_production_schema_update:
+        description: "I confirm this workflow may initialize/upgrade the Neon PRODUCTION branch schema."
+        required: true
+        type: boolean
+        default: false
+      expected_neon_host:
+        description: "Exact Neon hostname for branch br-lucky-tree-bitl7fdk (copy hostname only from Neon Connect)."
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neon-production-db-verification
+  cancel-in-progress: false
+
+jobs:
+  verify-production-database:
+    name: Initialize and verify Neon production database
+    if: ${{ inputs.confirm_production_schema_update }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: ${{ secrets.BUSVENTURE_PROD_DATABASE_URL }}
+      EXPECTED_NEON_HOST: ${{ inputs.expected_neon_host }}
+      EXPECTED_DATABASE: neondb
+      EXPECTED_BRANCH_ID: br-lucky-tree-bitl7fdk
+    steps:
+      - name: Validate explicit confirmation and production target
+        env:
+          CONFIRM_PRODUCTION: ${{ inputs.confirm_production_schema_update }}
+        run: |
+          python - <<'PY'
+          import os
+          from urllib.parse import urlsplit, parse_qs
+
+          if os.environ.get("CONFIRM_PRODUCTION") != "true":
+              raise SystemExit("Production schema update was not explicitly confirmed.")
+
+          database_url = os.environ.get("DATABASE_URL", "")
+          if not database_url:
+              raise SystemExit("Missing BUSVENTURE_PROD_DATABASE_URL repository secret.")
+
+          parsed = urlsplit(database_url)
+          actual_host = (parsed.hostname or "").lower()
+          expected_host = os.environ.get("EXPECTED_NEON_HOST", "").strip().lower()
+          if not expected_host or actual_host != expected_host:
+              raise SystemExit("Refusing to continue: connection hostname does not exactly match the manually confirmed Neon production hostname.")
+
+          if parsed.scheme not in {"postgres", "postgresql", "postgresql+psycopg"}:
+              raise SystemExit("Refusing to continue: DATABASE_URL is not a supported PostgreSQL URL.")
+          if parsed.path.lstrip("/") != os.environ["EXPECTED_DATABASE"]:
+              raise SystemExit("Refusing to continue: database name is not neondb.")
+
+          query = parse_qs(parsed.query)
+          if query.get("sslmode") and query["sslmode"][-1] not in {"require", "verify-ca", "verify-full"}:
+              raise SystemExit("Refusing to continue: PostgreSQL SSL mode is not secure.")
+
+          print("Production connection target validated (hostname and database only; credentials are not displayed).")
+          print("Expected Neon branch ID for this run: " + os.environ["EXPECTED_BRANCH_ID"])
+          print("IMPORTANT: the workflow cannot derive a Neon branch ID from a PostgreSQL URL; the owner must confirm that the supplied hostname belongs to this branch in the Neon console.")
+          PY
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install application dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Initialize application schema on the confirmed production branch
+        run: flask --app run.py init-db
+
+      - name: Verify PostgreSQL connectivity and required application tables
+        run: |
+          python - <<'PY'
+          from sqlalchemy import inspect, text
+          from run import app
+          from app.extensions import db
+
+          with app.app_context():
+              if db.engine.dialect.name != "postgresql":
+                  raise SystemExit("Refusing success: application did not resolve to PostgreSQL.")
+              with db.engine.connect() as connection:
+                  if connection.execute(text("SELECT 1")).scalar_one() != 1:
+                      raise SystemExit("Database connectivity check failed.")
+
+              tables = set(inspect(db.engine).get_table_names(schema="public"))
+              required = {"user", "bus", "trip", "booking"}
+              missing = required - tables
+              if missing:
+                  raise SystemExit("Missing required application tables: " + ", ".join(sorted(missing)))
+
+              print("PostgreSQL connection: PASS")
+              print("Required BusVenture tables: PASS")
+              print("Application table count: " + str(len(tables)))
+          PY
+
+  application-tests:
+    name: Run application tests without production credentials
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install test dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Compile Python sources
+        run: python -m compileall -q app tests run.py
+      - name: Run application test suite against test-configured databases
+        run: python -m pytest -q
