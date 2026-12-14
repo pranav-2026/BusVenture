@@ -1,0 +1,145 @@
+name: Bootstrap Production Administrator
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_admin_creation:
+        description: "I confirm creation of the first BusVenture administrator in the Neon PRODUCTION database."
+        required: true
+        type: boolean
+        default: false
+      admin_email:
+        description: "Administrator email address."
+        required: true
+        type: string
+        default: "admin@busventure.com"
+      admin_name:
+        description: "Administrator display name."
+        required: true
+        type: string
+        default: "Administrator"
+      expected_neon_host:
+        description: "Exact hostname of production branch br-lucky-tree-bitl7fdk, copied from Neon Connect."
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: busventure-production-admin-bootstrap
+  cancel-in-progress: false
+
+jobs:
+  create-admin:
+    name: Create administrator in Neon production
+    if: ${{ inputs.confirm_admin_creation }}
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DATABASE_URL: ${{ secrets.BUSVENTURE_PROD_DATABASE_URL }}
+      ADMIN_INITIAL_PASSWORD: ${{ secrets.BUSVENTURE_INITIAL_ADMIN_PASSWORD }}
+      ADMIN_EMAIL: ${{ inputs.admin_email }}
+      ADMIN_NAME: ${{ inputs.admin_name }}
+      EXPECTED_NEON_HOST: ${{ inputs.expected_neon_host }}
+      EXPECTED_DATABASE: neondb
+      EXPECTED_BRANCH_ID: br-lucky-tree-bitl7fdk
+
+    steps:
+      - name: Validate explicit confirmation and production database target
+        env:
+          CONFIRM_ADMIN_CREATION: ${{ inputs.confirm_admin_creation }}
+        run: |
+          python - <<'PY'
+          import os
+          from urllib.parse import urlsplit, parse_qs
+
+          if os.environ.get("CONFIRM_ADMIN_CREATION") != "true":
+              raise SystemExit("Admin creation was not explicitly confirmed.")
+
+          url = os.environ.get("DATABASE_URL", "")
+          if not url:
+              raise SystemExit("Missing BUSVENTURE_PROD_DATABASE_URL repository secret.")
+
+          parsed = urlsplit(url)
+          actual_host = (parsed.hostname or "").lower()
+          expected_host = os.environ.get("EXPECTED_NEON_HOST", "").strip().lower()
+          if not expected_host or actual_host != expected_host:
+              raise SystemExit("Refusing to continue: database hostname does not match the manually confirmed production hostname.")
+          if parsed.scheme not in {"postgres", "postgresql", "postgresql+psycopg"}:
+              raise SystemExit("Refusing to continue: unsupported database URL scheme.")
+          if parsed.path.lstrip("/") != os.environ["EXPECTED_DATABASE"]:
+              raise SystemExit("Refusing to continue: database name is not neondb.")
+          ssl_modes = parse_qs(parsed.query).get("sslmode", [])
+          if not ssl_modes or ssl_modes[-1] not in {"require", "verify-ca", "verify-full"}:
+              raise SystemExit("Refusing to continue: production connection must use SSL.")
+          if not os.environ.get("ADMIN_INITIAL_PASSWORD"):
+              raise SystemExit("Missing BUSVENTURE_INITIAL_ADMIN_PASSWORD repository secret.")
+
+          print("Production database hostname and database name validated; credentials are not displayed.")
+          print("Expected Neon branch: " + os.environ["EXPECTED_BRANCH_ID"])
+          print("Confirm in Neon Console that the supplied hostname belongs to this branch.")
+          PY
+
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Set up Python
+        uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install application dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Create administrator without printing credentials
+        run: |
+          python - <<'PY'
+          import os
+          from sqlalchemy import text
+          from run import app
+          from app.extensions import db
+          from app.models import User
+
+          email = os.environ["ADMIN_EMAIL"].strip().lower()
+          name = os.environ["ADMIN_NAME"].strip() or "Administrator"
+          password = os.environ["ADMIN_INITIAL_PASSWORD"]
+
+          if len(email) > 160 or "@" not in email:
+              raise SystemExit("A valid administrator email address is required.")
+          if len(name) > 100:
+              raise SystemExit("Administrator display name must be 100 characters or fewer.")
+          if len(password) < 16:
+              raise SystemExit("Initial admin password must contain at least 16 characters.")
+
+          with app.app_context():
+              if db.engine.dialect.name != "postgresql":
+                  raise SystemExit("Refusing to create an administrator outside PostgreSQL.")
+              with db.engine.connect() as connection:
+                  if connection.execute(text("SELECT 1")).scalar_one() != 1:
+                      raise SystemExit("Production database connectivity check failed.")
+
+              existing = User.query.filter_by(email=email).first()
+              if existing:
+                  if existing.role == "admin" and existing.status == "active":
+                      print("An active administrator already exists for the requested email; no changes made.")
+                      raise SystemExit(0)
+                  raise SystemExit("An account already uses this email but is not an active administrator. No changes made; investigate manually.")
+
+              user = User(name=name, email=email, role="admin", status="active")
+              user.set_password(password)
+              db.session.add(user)
+              db.session.commit()
+
+              verified = User.query.filter_by(email=email, role="admin", status="active").first()
+              if not verified:
+                  raise SystemExit("Post-creation verification failed.")
+              print("Administrator account created and verified in Neon production.")
+              print("Email: " + email)
+              print("Role: admin; status: active")
+              print("Password and database credentials were not printed.")
+          PY
