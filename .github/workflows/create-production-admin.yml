@@ -111,6 +111,9 @@ jobs:
               except IntegrityError:
                   db.session.rollback()
                   raise SystemExit("Refusing to modify an existing account: admin@busventure.com already exists. Use the application's account recovery process instead.")
+              except Exception:
+                  db.session.rollback()
+                  raise
 
               created = User.query.filter_by(email=email, role="admin", status="active").first()
               if created is None:
