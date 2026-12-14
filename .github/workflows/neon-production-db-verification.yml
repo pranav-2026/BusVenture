@@ -103,7 +103,7 @@ jobs:
                       raise SystemExit("Database connectivity check failed.")
 
               tables = set(inspect(db.engine).get_table_names(schema="public"))
-              required = {"user", "bus", "trip", "booking"}
+              required = {table.name for table in db.metadata.tables.values()}
               missing = required - tables
               if missing:
                   raise SystemExit("Missing required application tables: " + ", ".join(sorted(missing)))
