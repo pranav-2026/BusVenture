@@ -25,6 +25,7 @@ jobs:
     name: Initialize and verify Neon production database
     needs: application-tests
     if: ${{ inputs.confirm_production_schema_update }}
+    environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
