@@ -32,8 +32,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      DATABASE_URL: ${{ secrets.BUSVENTURE_PROD_DATABASE_URL }}
-      ADMIN_RESET_PASSWORD: ${{ secrets.ADMIN_RESET_PASSWORD }}
       NEW_ADMIN_EMAIL: ${{ inputs.new_admin_email }}
       EXPECTED_NEON_HOST: ${{ inputs.expected_neon_host }}
       EXPECTED_DATABASE: neondb
@@ -55,6 +53,8 @@ jobs:
       - name: Validate confirmation, production target, email, and password
         env:
           CONFIRM_ADMIN_RECOVERY: ${{ inputs.confirm_admin_recovery }}
+          DATABASE_URL: ${{ secrets.BUSVENTURE_PROD_DATABASE_URL }}
+          ADMIN_RESET_PASSWORD: ${{ secrets.ADMIN_RESET_PASSWORD }}
         run: |
           python - <<'PY'
           import os
@@ -103,6 +103,9 @@ jobs:
           PY
 
       - name: Update the existing administrator
+        env:
+          DATABASE_URL: ${{ secrets.BUSVENTURE_PROD_DATABASE_URL }}
+          ADMIN_RESET_PASSWORD: ${{ secrets.ADMIN_RESET_PASSWORD }}
         run: |
           python - <<'PY'
           import os
