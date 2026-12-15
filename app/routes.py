@@ -360,22 +360,37 @@ def _record_rate_limit_attempt(key, threshold=5):
     lost race to create the row is retried against the winning row.
     """
     from app.models import RateLimit
+    from sqlalchemy import case, or_, update
     key = _rate_limit_key(key)
-    for _ in range(3):
-        rl = RateLimit.query.filter_by(key=key).first()
-        if rl and rl.is_blocked(threshold=threshold):
-            return True
+    now = datetime.utcnow()
+    window_end = now + timedelta(minutes=15)
+
+    # Ensure the row exists so the atomic UPDATE below has a row to
+    # increment. Losing the creation race just means the winning row
+    # is incremented instead.
+    if RateLimit.query.filter_by(key=key).first() is None:
         try:
-            if rl:
-                rl.increment()
-            else:
-                db.session.add(RateLimit(key=key, count=1, reset_at=datetime.utcnow() + timedelta(minutes=15)))
+            db.session.add(RateLimit(key=key, count=0, reset_at=window_end))
             db.session.commit()
-            return False
         except IntegrityError:
             db.session.rollback()
-    rl = RateLimit.query.filter_by(key=key).first()
-    return bool(rl and rl.is_blocked(threshold=threshold))
+
+    # Atomic server-side increment: concurrent attempts can no longer
+    # lose updates by writing back the same read-modify-write value.
+    # An expired window restarts at 1 with a fresh reset_at; a live
+    # window at the threshold matches no row and stays blocked.
+    expired = RateLimit.reset_at <= now
+    result = db.session.execute(
+        update(RateLimit)
+        .where(RateLimit.key == key, or_(expired, RateLimit.count < threshold))
+        .values(
+            count=case((expired, 1), else_=RateLimit.count + 1),
+            reset_at=case((expired, window_end), else_=RateLimit.reset_at),
+        )
+    )
+    blocked = result.rowcount == 0
+    db.session.commit()
+    return blocked
 
 
 @auth.route('/register', methods=['GET','POST'])
