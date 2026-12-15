@@ -3,7 +3,7 @@
 **Status:** Consolidated operating map; supervised mode only.
 **Owner authority:** Only the project owner approves/merges PRs and authorizes production actions.
 
-This is the single index for repository automation. Read it before changing workflows, agent scripts, or worker code. Detailed rules remain in `AI_TEAM_GOVERNANCE.md`.
+This is the single index for repository automation. Read it before changing workflows, agent scripts, or worker code. Detailed rules remain in the [root-level AI_TEAM_GOVERNANCE.md](../AI_TEAM_GOVERNANCE.md).
 
 ## Automation inventory
 
@@ -19,7 +19,7 @@ This is the single index for repository automation. Read it before changing work
 
 The former `.github/workflows/cline-kilo-correction.yml` was a no-op placeholder. It did not invoke the owner's Cline Cloud Agent, consume verified Kilo feedback, or correct a PR. It is removed instead of keeping a misleading duplicate.
 
-The feature-proposal and research workflows are not duplicates: they have different goals and outputs. They remain separate optional tools and manual-only. CI remains the one shared automatic test workflow.
+The feature-proposal and research workflows are not duplicates: they have different goals and outputs. They remain separate optional, manual-only tools. CI remains the one shared automatic test workflow.
 
 ## Actual integration status
 
@@ -43,7 +43,7 @@ Do not enable `CLINE_KILO_INTAKE_ENABLED` or `CLINE_WORKER_ENABLED` independentl
 
 Build one workflow, not multiple partial correction workflows. It must:
 - accept only a newly completed, verified Kilo summary from the exact Kilo GitHub App identity;
-- reject forks, drafts, closed PRs, non-main targets, stale summaries and duplicate comment/head pairs;
+- reject forks, drafts, closed PRs, non-main targets, bot-authored PRs, stale summaries and duplicate comment/head pairs;
 - serialize by PR and cap correction attempts at three;
 - pass only the verified summary, exact head SHA and PR changed-file allowlist to the SDK worker;
 - use OpenRouter `openrouter/free` only, with no paid fallback;
