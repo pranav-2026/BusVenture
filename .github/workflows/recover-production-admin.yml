@@ -81,6 +81,8 @@ jobs:
           try:
               validated = validate_email(new_email, check_deliverability=False)
               new_email = validated.normalized.lower()
+              if len(new_email) > 160:
+                  raise SystemExit("Enter a valid new administrator email address.")
           except EmailNotValidError:
               raise SystemExit("The new administrator email address is not valid.")
 
