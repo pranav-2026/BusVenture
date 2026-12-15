@@ -8,6 +8,7 @@ from flask import Blueprint, render_template, request, redirect, url_for, flash,
 from flask_login import login_user, logout_user, login_required, current_user
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
+from werkzeug.security import check_password_hash, generate_password_hash
 from app.models import is_disposable_email, normalize_phone_on_register, log_security_event
 from .extensions import db
 from .models import (User, Bus, BusRoute, Trip, SeatHold, Booking, Payment, Refund, Coupon, CouponUse,
@@ -18,6 +19,10 @@ auth = Blueprint('auth', __name__)
 passenger = Blueprint('passenger', __name__)
 operator = Blueprint('operator', __name__)
 admin = Blueprint('admin', __name__)
+
+# Verified against on failed logins for unknown emails so response timing
+# does not reveal whether an account exists.
+_DUMMY_PASSWORD_HASH = generate_password_hash(secrets.token_urlsafe(32))
 
 
 def role_required(*roles):
@@ -436,8 +441,15 @@ def login():
             return render_template('auth/login.html')
         # --- Account enumeration prevention: generic failure message regardless ---
         user = User.query.filter_by(email=email).first()
+        # Always run a hash check (dummy hash for unknown emails) so timing
+        # does not reveal whether the account exists.
+        if user is not None:
+            password_ok = user.check_password(password)
+        else:
+            check_password_hash(_DUMMY_PASSWORD_HASH, password)
+            password_ok = False
         # Always use generic message; do not reveal whether user exists or password is wrong
-        if user and user.check_password(password) and user.status not in ('suspended', 'rejected'):
+        if password_ok and user.status not in ('suspended', 'rejected'):
             login_user(user, remember=request.form.get('remember')=='1')
             return redirect(safe_local_redirect(request.args.get('next')) or url_for('main.index'))
         # Log the attempt without revealing internal details
