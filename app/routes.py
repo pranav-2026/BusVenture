@@ -394,7 +394,7 @@ def register():
             return render_template('auth/register.html')
         # --- Account enumeration prevention: don't reveal phone uniqueness here ---
         if User.query.filter_by(email=email).first():
-            flash('That email is already registered.', 'danger')
+            flash('Registration could not be completed. Please check your details and try again.', 'danger')
             return render_template('auth/register.html')
         # --- Normalize and set phone with uniqueness constraint handling ---
         try:
