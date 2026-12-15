@@ -314,11 +314,23 @@ class RateLimit(db.Model):
     )
 
     def increment(self):
-        self.count += 1
-        self.reset_at = datetime.utcnow() + timedelta(minutes=15)
+        now = datetime.utcnow()
+        if not self.reset_at or self.reset_at <= now or not self.count:
+            # Start a fresh fixed window; do not keep pushing reset_at forward.
+            self.count = 1
+            self.reset_at = now + timedelta(minutes=15)
+        else:
+            self.count += 1
         db.session.add(self)
 
     def is_blocked(self, threshold=5):
+        now = datetime.utcnow()
+        if self.reset_at and self.reset_at <= now:
+            # Window has passed: clear the block instead of locking out forever.
+            self.count = 0
+            self.reset_at = now + timedelta(minutes=15)
+            db.session.add(self)
+            return False
         return self.count >= threshold
 
 
