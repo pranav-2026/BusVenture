@@ -333,6 +333,31 @@ def verify_ticket(token):
     valid = booking.status == 'confirmed' and booking.payment_status == 'paid'
     return render_template('verify.html', booking=booking, valid=valid)
 
+def _record_rate_limit_attempt(key, threshold=5):
+    """Count one attempt for key and commit it straight away.
+
+    Returns True when the key is blocked. Committing on every attempt
+    means later validation failures cannot roll the count back, and a
+    lost race to create the row is retried against the winning row.
+    """
+    from app.models import RateLimit
+    for _ in range(3):
+        rl = RateLimit.query.filter_by(key=key).first()
+        if rl and rl.is_blocked(threshold=threshold):
+            return True
+        try:
+            if rl:
+                rl.increment()
+            else:
+                db.session.add(RateLimit(key=key, count=1, reset_at=datetime.utcnow() + timedelta(minutes=15)))
+            db.session.commit()
+            return False
+        except IntegrityError:
+            db.session.rollback()
+    rl = RateLimit.query.filter_by(key=key).first()
+    return bool(rl and rl.is_blocked(threshold=threshold))
+
+
 @auth.route('/register', methods=['GET','POST'])
 def register():
     if request.method == 'POST':
@@ -355,18 +380,10 @@ def register():
             flash(' disposable email domains are not allowed.', 'danger')
             return render_template('auth/register.html')
 
-        # --- Rate limiting ---
-        from app.models import RateLimit
-        register_key = f"register:{email}"
-        rl = RateLimit.query.filter_by(key=register_key).first()
-        if rl and rl.is_blocked(threshold=5):
+        # --- Rate limiting (counted and committed on every attempt) ---
+        if _record_rate_limit_attempt(f"register:{email}"):
             flash('Too many registration attempts. Please try again later.', 'danger')
             return render_template('auth/register.html')
-        if rl:
-            rl.increment()
-        else:
-            rl = RateLimit(key=register_key)
-            db.session.add(rl)
 
         # --- Role / basic validation ---
         if role == 'operator' and PlatformSetting.query.filter_by(key='operator_registration', value='off').first():
@@ -411,18 +428,10 @@ def login():
     if request.method=='POST':
         email = request.form.get('email', '').strip().lower()
         password = request.form.get('password', '')
-        # --- Rate limiting ---
-        from app.models import RateLimit
-        login_key = f"login:{email}"
-        rl = RateLimit.query.filter_by(key=login_key).first()
-        if rl and rl.is_blocked(threshold=5):
+        # --- Rate limiting (counted and committed on every attempt) ---
+        if _record_rate_limit_attempt(f"login:{email}"):
             flash('Too many login attempts. Please try again later.', 'danger')
             return render_template('auth/login.html')
-        if rl:
-            rl.increment()
-        else:
-            rl = RateLimit(key=login_key)
-            db.session.add(rl)
         # --- Account enumeration prevention: generic failure message regardless ---
         user = User.query.filter_by(email=email).first()
         # Always use generic message; do not reveal whether user exists or password is wrong
