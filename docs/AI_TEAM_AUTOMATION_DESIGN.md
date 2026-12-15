@@ -30,7 +30,7 @@ These are components, not a completed integration.
 ## Required controls
 
 - Maximum three correction attempts per PR cycle; one run per PR; deduplicate comment ID + head SHA.
-- Reject forks, drafts, closed PRs, non-main targets, stale feedback and bot-authored PRs.
+- Reject forks, drafts, closed PRs, non-main targets, bot-authored PRs and stale feedback.
 - OpenRouter `openrouter/free` only; stop on limits/errors; no paid fallback.
 - Keep model key only in the worker process. Keep GitHub write token only in a separate trusted publisher job.
 - No model access to secrets, deployment configuration, production data, unrestricted tools or arbitrary network.
