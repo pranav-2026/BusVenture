@@ -1,0 +1,187 @@
+name: Recover BusVenture Production Admin
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_admin_recovery:
+        description: "I confirm that I want to update the existing production administrator's email and password."
+        required: true
+        type: boolean
+        default: false
+      new_admin_email:
+        description: "New email address for the existing administrator. This input is visible to people with repository Actions access."
+        required: true
+        type: string
+      expected_neon_host:
+        description: "Exact hostname of Neon production branch br-lucky-tree-bitl7fdk (hostname only)."
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: busventure-production-admin-recovery
+  cancel-in-progress: false
+
+jobs:
+  recover-admin:
+    name: Update the existing production administrator
+    if: ${{ inputs.confirm_admin_recovery }}
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NEW_ADMIN_EMAIL: ${{ inputs.new_admin_email }}
+      EXPECTED_NEON_HOST: ${{ inputs.expected_neon_host }}
+      EXPECTED_DATABASE: neondb
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install application dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Validate confirmation, production target, email, and password
+        env:
+          CONFIRM_ADMIN_RECOVERY: ${{ inputs.confirm_admin_recovery }}
+          DATABASE_URL: ${{ secrets.BUSVENTURE_PROD_DATABASE_URL }}
+          ADMIN_RESET_PASSWORD: ${{ secrets.ADMIN_RESET_PASSWORD }}
+        run: |
+          python - <<'PY'
+          import os
+          from urllib.parse import urlsplit, parse_qs
+          from email_validator import validate_email, EmailNotValidError
+
+          if os.environ.get("CONFIRM_ADMIN_RECOVERY") != "true":
+              raise SystemExit("Recovery was not explicitly confirmed.")
+
+          database_url = os.environ.get("DATABASE_URL", "")
+          password = os.environ.get("ADMIN_RESET_PASSWORD", "")
+          new_email = os.environ.get("NEW_ADMIN_EMAIL", "").strip().lower()
+          expected_host = os.environ.get("EXPECTED_NEON_HOST", "").strip().lower()
+
+          if not database_url:
+              raise SystemExit("Missing BUSVENTURE_PROD_DATABASE_URL repository secret.")
+          if len(password) < 16 or password != password.strip() or any(ord(c) < 32 for c in password):
+              raise SystemExit("ADMIN_RESET_PASSWORD must be at least 16 characters and contain no leading/trailing whitespace or control characters.")
+          if not new_email or len(new_email) > 160:
+              raise SystemExit("Enter a valid new administrator email address.")
+          try:
+              validated = validate_email(new_email, check_deliverability=False)
+              new_email = validated.normalized.lower()
+              if len(new_email) > 160:
+                  raise SystemExit("Enter a valid new administrator email address.")
+          except EmailNotValidError:
+              raise SystemExit("The new administrator email address is not valid.")
+
+          parsed = urlsplit(database_url)
+          actual_host = (parsed.hostname or "").lower()
+          if not expected_host or actual_host != expected_host:
+              raise SystemExit("Refusing to continue: database hostname does not exactly match the manually confirmed Neon production hostname.")
+          if parsed.scheme not in {"postgres", "postgresql", "postgresql+psycopg"}:
+              raise SystemExit("Refusing to continue: DATABASE_URL is not a supported PostgreSQL URL.")
+          if parsed.path.lstrip("/") != os.environ["EXPECTED_DATABASE"]:
+              raise SystemExit("Refusing to continue: database name is not neondb.")
+          ssl_modes = parse_qs(parsed.query).get("sslmode", [])
+          if not ssl_modes or ssl_modes[-1] not in {"require", "verify-ca", "verify-full"}:
+              raise SystemExit("Refusing to continue: production connection must require SSL.")
+          if new_email == "admin@busventure.com":
+              raise SystemExit("Choose an email address you actually control, not the old placeholder address.")
+
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+              env_file.write("VALIDATED_ADMIN_EMAIL=" + new_email + "\n")
+
+          print("Recovery inputs validated. Email and password values were not printed.")
+          print("Database hostname matched the operator-supplied expected Neon hostname.")
+          print("Before dispatching, confirm in the Neon console that this hostname belongs to branch br-lucky-tree-bitl7fdk.")
+          PY
+
+      - name: Update the existing administrator
+        env:
+          DATABASE_URL: ${{ secrets.BUSVENTURE_PROD_DATABASE_URL }}
+          NEON_DATABASE_URL: ${{ secrets.BUSVENTURE_PROD_DATABASE_URL }}
+          ADMIN_RESET_PASSWORD: ${{ secrets.ADMIN_RESET_PASSWORD }}
+        run: |
+          python - <<'PY'
+          import os
+          from sqlalchemy.exc import IntegrityError
+          from run import app
+          from app.extensions import db
+          from app.models import User
+
+          old_email = "admin@busventure.com"
+          new_email = os.environ["VALIDATED_ADMIN_EMAIL"]
+          password = os.environ["ADMIN_RESET_PASSWORD"]
+
+          with app.app_context():
+              if db.engine.dialect.name != "postgresql":
+                  raise SystemExit("Refusing recovery: configured database is not PostgreSQL.")
+
+              engine_url = db.engine.url
+              expected_host = os.environ.get("EXPECTED_NEON_HOST", "").strip().lower()
+              if not expected_host or (engine_url.host or "").lower() != expected_host:
+                  raise SystemExit("Refusing recovery: configured database hostname does not match the validated production hostname.")
+              if engine_url.database != os.environ.get("EXPECTED_DATABASE", "neondb"):
+                  raise SystemExit("Refusing recovery: configured database name is not the validated production database.")
+              raw_query = engine_url.query
+              if isinstance(raw_query, dict):
+                  ssl_modes = raw_query.get("sslmode", [])
+                  if isinstance(ssl_modes, str):
+                      ssl_modes = [ssl_modes]
+              else:
+                  ssl_modes = [value for key, value in raw_query if key == "sslmode"]
+              if not ssl_modes or ssl_modes[-1] not in {"require", "verify-ca", "verify-full"}:
+                  raise SystemExit("Refusing recovery: configured database connection does not require SSL.")
+
+              try:
+                  admin = (
+                      User.query.filter_by(email=old_email, role="admin")
+                      .with_for_update()
+                      .one_or_none()
+                  )
+                  already_migrated = False
+                  if admin is None:
+                      migrated = User.query.filter_by(email=new_email, role="admin", status="active").one_or_none()
+                      if migrated is None or not migrated.check_password(password):
+                          raise SystemExit("Refusing recovery: the expected existing administrator was not found.")
+                      admin = migrated
+                      already_migrated = True
+                  if admin.status != "active":
+                      raise SystemExit("Refusing recovery: the existing administrator is not active.")
+                  if not already_migrated:
+                      if User.query.filter(User.email == new_email, User.id != admin.id).first():
+                          raise SystemExit("Refusing recovery: the new email address is already assigned to another account.")
+
+                      admin.email = new_email
+                      admin.set_password(password)
+                      db.session.commit()
+              except IntegrityError:
+                  db.session.rollback()
+                  raise SystemExit("Recovery stopped because the new email conflicts with an existing account.")
+              except Exception:
+                  db.session.rollback()
+                  raise
+
+              verified = User.query.filter_by(email=new_email, role="admin", status="active").one_or_none()
+              if verified is None or not verified.check_password(password):
+                  raise SystemExit("Recovery update could not be verified.")
+
+              if already_migrated:
+                  print("SUCCESS: the existing active administrator was already updated and the password was verified; no change was needed.")
+              else:
+                  print("SUCCESS: the existing active administrator's email and password were updated and verified.")
+              print("The administrator role and account ID were preserved.")
+              print("No email address, password, or password hash was printed.")
+          PY
