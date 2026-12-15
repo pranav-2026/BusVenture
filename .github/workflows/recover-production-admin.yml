@@ -102,7 +102,8 @@ jobs:
               env_file.write("VALIDATED_ADMIN_EMAIL=" + new_email + "\n")
 
           print("Recovery inputs validated. Email and password values were not printed.")
-          print("Expected Neon production branch: br-lucky-tree-bitl7fdk.")
+          print("Database hostname matched the operator-supplied expected Neon hostname.")
+          print("Before dispatching, confirm in the Neon console that this hostname belongs to branch br-lucky-tree-bitl7fdk.")
           PY
 
       - name: Update the existing administrator
