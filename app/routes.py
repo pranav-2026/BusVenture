@@ -423,7 +423,9 @@ def register():
         else:
             flash('Welcome to BusVenture!', 'success')
         return redirect(url_for('main.index'))
-    return render_template('auth/register.html')@auth.route('/login', methods=['GET','POST'])
+    return render_template('auth/register.html')
+
+@auth.route('/login', methods=['GET','POST'])
 def login():
     if request.method=='POST':
         email = request.form.get('email', '').strip().lower()
