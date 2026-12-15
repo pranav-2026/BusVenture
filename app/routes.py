@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, date
 from functools import wraps
 from io import BytesIO
+import hashlib
 import secrets, string
 import json
 from urllib.parse import urlparse, urljoin
@@ -452,11 +453,11 @@ def login():
         if password_ok and user.status not in ('suspended', 'rejected'):
             login_user(user, remember=request.form.get('remember')=='1')
             return redirect(safe_local_redirect(request.args.get('next')) or url_for('main.index'))
-        # Log the attempt without revealing internal details
+        # Log the attempt without revealing internal details or storing the raw email
         log_security_event(
             category="security",
             action="login_failed",
-            detail=f"email={email}" if email else "no_email",
+            detail=f"email_hash={hashlib.sha256(email.encode()).hexdigest()[:16]}" if email else "no_email",
             user_id=user.id if user else None,
             ip_address=request.remote_addr
         )
