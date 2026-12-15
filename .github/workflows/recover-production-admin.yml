@@ -151,16 +151,22 @@ jobs:
                       .with_for_update()
                       .one_or_none()
                   )
+                  already_migrated = False
                   if admin is None:
-                      raise SystemExit("Refusing recovery: the expected existing administrator was not found.")
+                      migrated = User.query.filter_by(email=new_email, role="admin", status="active").one_or_none()
+                      if migrated is None or not migrated.check_password(password):
+                          raise SystemExit("Refusing recovery: the expected existing administrator was not found.")
+                      admin = migrated
+                      already_migrated = True
                   if admin.status != "active":
                       raise SystemExit("Refusing recovery: the existing administrator is not active.")
-                  if User.query.filter(User.email == new_email, User.id != admin.id).first():
-                      raise SystemExit("Refusing recovery: the new email address is already assigned to another account.")
+                  if not already_migrated:
+                      if User.query.filter(User.email == new_email, User.id != admin.id).first():
+                          raise SystemExit("Refusing recovery: the new email address is already assigned to another account.")
 
-                  admin.email = new_email
-                  admin.set_password(password)
-                  db.session.commit()
+                      admin.email = new_email
+                      admin.set_password(password)
+                      db.session.commit()
               except IntegrityError:
                   db.session.rollback()
                   raise SystemExit("Recovery stopped because the new email conflicts with an existing account.")
@@ -172,7 +178,10 @@ jobs:
               if verified is None or not verified.check_password(password):
                   raise SystemExit("Recovery update could not be verified.")
 
-              print("SUCCESS: the existing active administrator's email and password were updated and verified.")
+              if already_migrated:
+                  print("SUCCESS: the existing active administrator was already updated and the password was verified; no change was needed.")
+              else:
+                  print("SUCCESS: the existing active administrator's email and password were updated and verified.")
               print("The administrator role and account ID were preserved.")
               print("No email address, password, or password hash was printed.")
           PY
