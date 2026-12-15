@@ -351,6 +351,7 @@ def register():
                 user_id=None,
                 ip_address=request.remote_addr
             )
+            db.session.commit()
             flash(' disposable email domains are not allowed.', 'danger')
             return render_template('auth/register.html')
 

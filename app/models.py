@@ -564,7 +564,13 @@ class PlatformSetting(db.Model):
 
 
 def log_security_event(category: str, action: str, detail: str, user_id: int | None = None, ip_address: str | None = None):
-    """Log a security event without storing passwords, tokens or unnecessary personal data."""
+    """Log a security event without storing passwords, tokens or unnecessary personal data.
+
+    Writes inside the caller's transaction (savepoint only): it never
+    commits or rolls back the shared session, so pending caller work is
+    preserved. The caller commits when it wants the event persisted.
+    """
+    import logging
     from app.extensions import db
     from app.models import AuditLog
     audit = AuditLog(
@@ -575,11 +581,12 @@ def log_security_event(category: str, action: str, detail: str, user_id: int | N
         ip_address=(ip_address or "")[:64],
         target_type="security",
     )
-    db.session.add(audit)
     try:
-        db.session.commit()
+        with db.session.begin_nested():
+            db.session.add(audit)
+            db.session.flush()
     except Exception:
-        db.session.rollback()
+        logging.getLogger(__name__).exception("Could not write security event %s", action)
 
 
 def update_disposable_email_domains(new_domains: set):
