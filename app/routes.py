@@ -447,7 +447,7 @@ def register():
         except IntegrityError:
             db.session.rollback()
             # Phone may already be registered; inform user generically
-            flash('An account with that email or phone is already registered.', 'danger')
+            flash('Registration could not be completed. Please check your details and try again.', 'danger')
             return render_template('auth/register.html')
         db.session.add(AuditLog(actor_id=user.id, action='account_registered',
                               detail=f'role={role}', category='operator' if role == 'operator' else 'security',
