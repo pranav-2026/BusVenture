@@ -339,6 +339,19 @@ def verify_ticket(token):
     valid = booking.status == 'confirmed' and booking.payment_status == 'paid'
     return render_template('verify.html', booking=booking, valid=valid)
 
+def _rate_limit_key(key):
+    """Bound a rate-limit key to a fixed length.
+
+    Callers build keys from the raw submitted email, which form input
+    does not cap, so the raw value could exceed the VARCHAR(255) column
+    and crash auth. Hashing the identifier keeps every key short and
+    also avoids storing the raw email address in the rate_limit table.
+    """
+    action, _, identifier = key.partition(':')
+    digest = hashlib.sha256(identifier.strip().lower().encode()).hexdigest()
+    return f"{action or 'auth'}:{digest}"
+
+
 def _record_rate_limit_attempt(key, threshold=5):
     """Count one attempt for key and commit it straight away.
 
@@ -347,6 +360,7 @@ def _record_rate_limit_attempt(key, threshold=5):
     lost race to create the row is retried against the winning row.
     """
     from app.models import RateLimit
+    key = _rate_limit_key(key)
     for _ in range(3):
         rl = RateLimit.query.filter_by(key=key).first()
         if rl and rl.is_blocked(threshold=threshold):
