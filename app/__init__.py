@@ -137,6 +137,52 @@ def create_app(config_class=Config):
                     'CREATE UNIQUE INDEX IF NOT EXISTS uq_user_external_subject '
                     'ON "user" (external_subject)'
                 ))
+            if 'phone' in cols_now:
+                # Existing databases may already hold duplicate phone
+                # values (phone was a plain index before), which would
+                # abort CREATE UNIQUE INDEX. Mirror the seat_hold
+                # cleanup above: report the duplicates and keep the
+                # phone only on the earliest account per number,
+                # clearing it (phoneless) on later duplicates instead
+                # of deleting user accounts.
+                duplicates = db.session.execute(text(
+                    'SELECT phone, COUNT(*) AS n FROM "user" '
+                    "WHERE phone IS NOT NULL AND phone <> '' "
+                    'GROUP BY phone HAVING COUNT(*) > 1'
+                )).all()
+                if duplicates:
+                    extra = sum(row[1] - 1 for row in duplicates)
+                    app.logger.warning(
+                        'Found %s duplicate phone value(s) affecting %s account(s); '
+                        "keeping phone on the earliest account per number and clearing it on later duplicates",
+                        len(duplicates), extra,
+                    )
+                    db.session.execute(text(
+                        "UPDATE \"user\" SET phone = '' "
+                        "WHERE phone IS NOT NULL AND phone <> '' AND id NOT IN "
+                        "(SELECT MIN(id) FROM \"user\" "
+                        "WHERE phone IS NOT NULL AND phone <> '' GROUP BY phone)"
+                    ))
+                # Fresh installs get the partial index from the model. On
+                # PostgreSQL, drop the old full-table phone unique
+                # constraint (if a database has it) so phoneless rows ('')
+                # are not rejected, then install the partial index. The
+                # index creation runs in a savepoint so any failure
+                # cannot roll back the rest of the upgrade.
+                if db.engine.dialect.name == 'postgresql':
+                    with db.session.begin_nested():
+                        db.session.execute(text('ALTER TABLE "user" DROP CONSTRAINT IF EXISTS uq_user_phone'))
+                try:
+                    with db.session.begin_nested():
+                        db.session.execute(text(
+                            "CREATE UNIQUE INDEX IF NOT EXISTS uq_user_phone "
+                            "ON \"user\" (phone) WHERE phone <> ''"
+                        ))
+                except Exception:
+                    app.logger.exception('Could not create uq_user_phone index; continuing schema upgrade')
+        if 'rate_limit' in tables_now and db.engine.dialect.name == 'postgresql':
+            with db.session.begin_nested():
+                db.session.execute(text('ALTER TABLE rate_limit ALTER COLUMN key TYPE VARCHAR(255)'))
         db.session.commit()
 
     @app.cli.command('init-db')
