@@ -30,7 +30,9 @@ def _normalize_phone(e164: str) -> str:
 
     If the input already contains a '+' and is valid, keep as-is.
     Otherwise, try parsing with a default region (IN) as used by the demo.
-    Returns the E.164 string or the original input if parsing fails.
+    Returns the E.164 string, or raises ValueError if the number is not
+    a valid phone number. Empty input is returned unchanged so callers
+    can treat a missing phone number separately.
     """
     if not e164:
         return e164
@@ -45,7 +47,7 @@ def _normalize_phone(e164: str) -> str:
             return _phonenumbers.format_number(parsed, _phonenumbers.PhoneNumberFormat.E164)
     except Exception:
         pass
-    return e164  # fallback: return original
+    raise ValueError("Invalid phone number")
 
 
 # ---------------------------------------------------------------------------
