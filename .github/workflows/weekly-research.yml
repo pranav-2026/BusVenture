@@ -1,9 +1,7 @@
 name: BusVenture Weekly R&D
 
 on:
-  # CHANGE THIS CRON to change the research agent schedule (UTC; see docs/intelligence/SCHEDULES.md).
-  schedule:
-    - cron: '30 2 * * 0' # Sunday 08:00 India time
+  # Manual-only: avoid unattended model/API usage until the owner approves a schedule.
   workflow_dispatch:
 
 permissions:
@@ -43,7 +41,7 @@ jobs:
           title: "docs(rnd): weekly BusVenture research report"
           body: |
             ## Summary
-            - Add the latest automated research digest under docs/research.
+            - Add the latest automated research digest under docs/research/.
             - Research output only; no application code or production settings changed.
 
             ## Review and safety
