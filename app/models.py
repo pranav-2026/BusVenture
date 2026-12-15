@@ -129,8 +129,6 @@ class User(UserMixin, db.Model):
     def normalize_phone(self, raw: str) -> str:
         """Normalize and return the phone in E.164 format for storage."""
         return normalize_phone_on_register(raw)
-    def set_password(self, password): self.password_hash = generate_password_hash(password)
-    def check_password(self, password): return check_password_hash(self.password_hash, password)
 
 class Bus(db.Model):
     id = db.Column(db.Integer, primary_key=True)
