@@ -304,7 +304,7 @@ class AuditLog(db.Model):
 class RateLimit(db.Model):
     """Simple rate limiting tracking using database."""
     id = db.Column(db.Integer, primary_key=True)
-    key = db.Column(db.String(128), nullable=False, index=True)  # e.g., ip:email:username
+    key = db.Column(db.String(255), nullable=False, index=True)  # e.g. "login:<email>" (email up to 160 chars)
     count = db.Column(db.Integer, default=0, nullable=False)
     reset_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)

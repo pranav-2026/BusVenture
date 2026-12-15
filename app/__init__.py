@@ -149,6 +149,9 @@ def create_app(config_class=Config):
                     "CREATE UNIQUE INDEX IF NOT EXISTS uq_user_phone "
                     "ON \"user\" (phone) WHERE phone <> ''"
                 ))
+        if 'rate_limit' in tables_now and db.engine.dialect.name == 'postgresql':
+            with db.session.begin_nested():
+                db.session.execute(text('ALTER TABLE rate_limit ALTER COLUMN key TYPE VARCHAR(255)'))
         db.session.commit()
 
     @app.cli.command('init-db')
