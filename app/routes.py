@@ -8,6 +8,7 @@ from flask import Blueprint, render_template, request, redirect, url_for, flash,
 from flask_login import login_user, logout_user, login_required, current_user
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
+from app.models import is_disposable_email, normalize_phone_on_register
 from .extensions import db
 from .models import (User, Bus, BusRoute, Trip, SeatHold, Booking, Payment, Refund, Coupon, CouponUse,
                      LoyaltyTransaction, Notification, Review, FavouriteRoute, Complaint, TicketVerification, AuditLog, BookedSeat, TripLocation, PassengerProfile, BookingTraveller, TripStop, BookingStopSelection, Driver, Commission, PlatformSetting)
@@ -335,30 +336,106 @@ def verify_ticket(token):
 @auth.route('/register', methods=['GET','POST'])
 def register():
     if request.method == 'POST':
-        name=request.form.get('name','').strip(); email=request.form.get('email','').strip().lower(); password=request.form.get('password',''); role=request.form.get('role','passenger')
-        if role=='operator' and PlatformSetting.query.filter_by(key='operator_registration',value='off').first():
-            flash('Operator registration is temporarily disabled by the platform administrator.', 'warning')
-        elif not name or len(name)>100 or '@' not in email or len(password)<8 or role not in ('passenger','operator'):
-            flash('Enter valid details. Password must contain at least 8 characters.', 'danger')
-        elif User.query.filter_by(email=email).first(): flash('That email is already registered.', 'danger')
-        else:
-            user=User(name=name,email=email,phone=request.form.get('phone','').strip(),role=role,status='pending' if role=='operator' else 'active'); user.set_password(password)
-            db.session.add(user); db.session.flush()
-            db.session.add(AuditLog(actor_id=user.id,action='account_registered',detail=f'role={role}',category='operator' if role=='operator' else 'security',ip_address=(request.remote_addr or '')[:64],target_type='user',target_id=str(user.id)))
-            db.session.commit(); login_user(user)
-            if role=='operator': flash('Operator application submitted. Admin approval is required.', 'success')
-            else: flash('Welcome to BusVenture!', 'success')
-            return redirect(url_for('main.index'))
-    return render_template('auth/register.html')
+        name = request.form.get('name', '').strip()
+        email = request.form.get('email', '').strip().lower()
+        password = request.form.get('password', '')
+        role = request.form.get('role', 'passenger')
+        phone_raw = request.form.get('phone', '').strip()
 
-@auth.route('/login', methods=['GET','POST'])
+        # --- Disposable email check ---
+        if is_disposable_email(email):
+            log_security_event(
+                category="security",
+                action="disposable_email_rejected",
+                detail=f"email_domain={email.rsplit(chr(64),1)[1] if '@' in email else 'unknown'}",
+                user_id=None,
+                ip_address=request.remote_addr
+            )
+            flash(' disposable email domains are not allowed.', 'danger')
+            return render_template('auth/register.html')
+
+        # --- Rate limiting ---
+        from app.models import RateLimit
+        register_key = f"register:{email}"
+        rl = RateLimit.query.filter_by(key=register_key).first()
+        if rl and rl.is_blocked(threshold=5):
+            flash('Too many registration attempts. Please try again later.', 'danger')
+            return render_template('auth/register.html')
+        if rl:
+            rl.increment()
+        else:
+            rl = RateLimit(key=register_key)
+            db.session.add(rl)
+
+        # --- Role / basic validation ---
+        if role == 'operator' and PlatformSetting.query.filter_by(key='operator_registration', value='off').first():
+            flash('Operator registration is temporarily disabled by the platform administrator.', 'warning')
+            return render_template('auth/register.html')
+        if not name or len(name) > 100 or '@' not in email or len(password) < 8 or role not in ('passenger', 'operator'):
+            flash('Enter valid details. Password must contain at least 8 characters.', 'danger')
+            return render_template('auth/register.html')
+        # --- Account enumeration prevention: don't reveal phone uniqueness here ---
+        if User.query.filter_by(email=email).first():
+            flash('That email is already registered.', 'danger')
+            return render_template('auth/register.html')
+        # --- Normalize and set phone with uniqueness constraint handling ---
+        try:
+            phone_norm = normalize_phone_on_register(phone_raw) if phone_raw else ''
+        except ValueError:
+            flash('Invalid phone number format.', 'danger')
+            return render_template('auth/register.html')
+        # Race-safe: attempt insert; if unique constraint fails, report and retry/abort
+        from sqlalchemy.exc import IntegrityError
+        user = User(name=name, email=email, phone=phone_norm, role=role,
+                    status='pending' if role == 'operator' else 'active')
+        user.set_password(password)
+        try:
+            db.session.add(user); db.session.flush()
+        except IntegrityError:
+            db.session.rollback()
+            # Phone may already be registered; inform user generically
+            flash('An account with that email or phone is already registered.', 'danger')
+            return render_template('auth/register.html')
+        db.session.add(AuditLog(actor_id=user.id, action='account_registered',
+                              detail=f'role={role}', category='operator' if role == 'operator' else 'security',
+                              ip_address=(request.remote_addr or '')[:64], target_type='user', target_id=str(user.id)))
+        db.session.commit(); login_user(user)
+        if role == 'operator':
+            flash('Operator application submitted. Admin approval is required.', 'success')
+        else:
+            flash('Welcome to BusVenture!', 'success')
+        return redirect(url_for('main.index'))
+    return render_template('auth/register.html')@auth.route('/login', methods=['GET','POST'])
 def login():
     if request.method=='POST':
-        user=User.query.filter_by(email=request.form.get('email','').strip().lower()).first()
-        if user and user.check_password(request.form.get('password','')) and user.status not in ('suspended','rejected'):
+        email = request.form.get('email', '').strip().lower()
+        password = request.form.get('password', '')
+        # --- Rate limiting ---
+        from app.models import RateLimit
+        login_key = f"login:{email}"
+        rl = RateLimit.query.filter_by(key=login_key).first()
+        if rl and rl.is_blocked(threshold=5):
+            flash('Too many login attempts. Please try again later.', 'danger')
+            return render_template('auth/login.html')
+        if rl:
+            rl.increment()
+        else:
+            rl = RateLimit(key=login_key)
+            db.session.add(rl)
+        # --- Account enumeration prevention: generic failure message regardless ---
+        user = User.query.filter_by(email=email).first()
+        # Always use generic message; do not reveal whether user exists or password is wrong
+        if user and user.check_password(password) and user.status not in ('suspended', 'rejected'):
             login_user(user, remember=request.form.get('remember')=='1')
             return redirect(safe_local_redirect(request.args.get('next')) or url_for('main.index'))
-        db.session.add(AuditLog(actor_id=user.id if user else None, action='login_failed', detail='Invalid credentials or inactive account', category='security', ip_address=(request.remote_addr or '')[:64]))
+        # Log the attempt without revealing internal details
+        log_security_event(
+            category="security",
+            action="login_failed",
+            detail=f"email={email}" if email else "no_email",
+            user_id=user.id if user else None,
+            ip_address=request.remote_addr
+        )
         db.session.commit()
         flash('Login failed. Check your details or account status.', 'danger')
     return render_template('auth/login.html')
