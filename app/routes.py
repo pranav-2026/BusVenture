@@ -8,7 +8,7 @@ from flask import Blueprint, render_template, request, redirect, url_for, flash,
 from flask_login import login_user, logout_user, login_required, current_user
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
-from app.models import is_disposable_email, normalize_phone_on_register
+from app.models import is_disposable_email, normalize_phone_on_register, log_security_event
 from .extensions import db
 from .models import (User, Bus, BusRoute, Trip, SeatHold, Booking, Payment, Refund, Coupon, CouponUse,
                      LoyaltyTransaction, Notification, Review, FavouriteRoute, Complaint, TicketVerification, AuditLog, BookedSeat, TripLocation, PassengerProfile, BookingTraveller, TripStop, BookingStopSelection, Driver, Commission, PlatformSetting)
