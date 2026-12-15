@@ -1,0 +1,123 @@
+name: Create BusVenture Production Admin
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_admin_creation:
+        description: "I confirm this will create admin@busventure.com on the Neon PRODUCTION database."
+        required: true
+        type: boolean
+        default: false
+      expected_neon_host:
+        description: "Exact hostname for Neon production branch br-lucky-tree-bitl7fdk (hostname only)."
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: busventure-production-admin-creation
+  cancel-in-progress: false
+
+jobs:
+  create-admin:
+    name: Create the initial production administrator
+    if: ${{ inputs.confirm_admin_creation }}
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DATABASE_URL: ${{ secrets.BUSVENTURE_PROD_DATABASE_URL }}
+      ADMIN_INITIAL_PASSWORD: ${{ secrets.ADMIN_INITIAL_PASSWORD }}
+      EXPECTED_NEON_HOST: ${{ inputs.expected_neon_host }}
+      EXPECTED_DATABASE: neondb
+    steps:
+      - name: Validate explicit confirmation, production target, and password secret
+        env:
+          CONFIRM_ADMIN_CREATION: ${{ inputs.confirm_admin_creation }}
+        run: |
+          python - <<'PY'
+          import os
+          from urllib.parse import urlsplit, parse_qs
+
+          if os.environ.get("CONFIRM_ADMIN_CREATION") != "true":
+              raise SystemExit("Admin creation was not explicitly confirmed.")
+
+          database_url = os.environ.get("DATABASE_URL", "")
+          password = os.environ.get("ADMIN_INITIAL_PASSWORD", "")
+          if not database_url:
+              raise SystemExit("Missing BUSVENTURE_PROD_DATABASE_URL repository secret.")
+          if len(password) < 12:
+              raise SystemExit("ADMIN_INITIAL_PASSWORD must contain at least 12 characters.")
+
+          parsed = urlsplit(database_url)
+          actual_host = (parsed.hostname or "").lower()
+          expected_host = os.environ.get("EXPECTED_NEON_HOST", "").strip().lower()
+          if not expected_host or actual_host != expected_host:
+              raise SystemExit("Refusing to continue: database hostname does not exactly match the manually confirmed Neon production hostname.")
+          if parsed.scheme not in {"postgres", "postgresql", "postgresql+psycopg"}:
+              raise SystemExit("Refusing to continue: DATABASE_URL is not a supported PostgreSQL URL.")
+          if parsed.path.lstrip("/") != os.environ["EXPECTED_DATABASE"]:
+              raise SystemExit("Refusing to continue: database name is not neondb.")
+          ssl_modes = parse_qs(parsed.query).get("sslmode", [])
+          if not ssl_modes or ssl_modes[-1] not in {"require", "verify-ca", "verify-full"}:
+              raise SystemExit("Refusing to continue: production connection must require SSL.")
+
+          print("Production target and initial password secret validated. Secret values were not displayed.")
+          print("Expected Neon branch: br-lucky-tree-bitl7fdk (verify hostname ownership in Neon Console).")
+          PY
+
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Set up Python
+        uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install application dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Create administrator without printing credentials
+        run: |
+          python - <<'PY'
+          from run import app
+          from app.extensions import db
+          from app.models import User
+          from sqlalchemy.exc import IntegrityError
+          import os
+
+          email = "admin@busventure.com"
+          name = "Administrator"
+          password = os.environ["ADMIN_INITIAL_PASSWORD"]
+
+          with app.app_context():
+              if db.engine.dialect.name != "postgresql":
+                  raise SystemExit("Refusing to create admin: configured database is not PostgreSQL.")
+
+              existing = User.query.filter_by(email=email).first()
+              if existing is not None:
+                  raise SystemExit("Refusing to modify an existing account: admin@busventure.com already exists. Use the application's account recovery process instead.")
+
+              user = User(name=name, email=email, role="admin", status="active")
+              user.set_password(password)
+              db.session.add(user)
+              try:
+                  db.session.commit()
+              except IntegrityError:
+                  db.session.rollback()
+                  raise SystemExit("Refusing to modify an existing account: admin@busventure.com already exists. Use the application's account recovery process instead.")
+              except Exception:
+                  db.session.rollback()
+                  raise
+
+              created = User.query.filter_by(email=email, role="admin", status="active").first()
+              if created is None:
+                  raise SystemExit("Admin creation could not be verified.")
+              print("SUCCESS: active administrator created and verified for admin@busventure.com.")
+              print("No password or password hash was printed.")
+          PY
