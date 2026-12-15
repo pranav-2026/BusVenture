@@ -38,6 +38,20 @@ jobs:
       EXPECTED_NEON_HOST: ${{ inputs.expected_neon_host }}
       EXPECTED_DATABASE: neondb
     steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Set up Python
+        uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install application dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
       - name: Validate confirmation, production target, email, and password
         env:
           CONFIRM_ADMIN_RECOVERY: ${{ inputs.confirm_admin_recovery }}
@@ -87,20 +101,6 @@ jobs:
           print("Recovery inputs validated. Email and password values were not printed.")
           print("Expected Neon production branch: br-lucky-tree-bitl7fdk.")
           PY
-
-      - name: Check out repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-
-      - name: Set up Python
-        uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38
-        with:
-          python-version: "3.11"
-          cache: pip
-
-      - name: Install application dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
 
       - name: Update the existing administrator
         run: |
