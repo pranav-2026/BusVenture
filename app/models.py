@@ -2,6 +2,7 @@ import os
 from datetime import datetime, timedelta
 from flask_login import UserMixin
 from werkzeug.security import generate_password_hash, check_password_hash
+from sqlalchemy import Index, text
 from .extensions import db
 
 import phonenumbers as _phonenumbers
@@ -108,8 +109,13 @@ class User(UserMixin, db.Model):
     external_subject = db.Column(db.String(255), unique=True, nullable=True, index=True)
 
     __table_args__ = (
-        # Race-safe unique constraint on phone (PostgreSQL) – also indexed.
-        db.UniqueConstraint("phone", name="uq_user_phone"),
+        # Race-safe uniqueness for real phone numbers only. The partial
+        # index excludes '' so any number of phoneless users can coexist.
+        Index(
+            "uq_user_phone", "phone", unique=True,
+            sqlite_where=text("phone <> ''"),
+            postgresql_where=text("phone <> ''"),
+        ),
     )
 
     def set_password(self, password: str) -> None:

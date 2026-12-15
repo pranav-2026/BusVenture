@@ -137,6 +137,18 @@ def create_app(config_class=Config):
                     'CREATE UNIQUE INDEX IF NOT EXISTS uq_user_external_subject '
                     'ON "user" (external_subject)'
                 ))
+            if 'phone' in cols_now:
+                # Fresh installs get the partial index from the model. On
+                # PostgreSQL, drop the old full-table phone unique
+                # constraint (if a database has it) so phoneless rows ('')
+                # are not rejected, then install the partial index.
+                if db.engine.dialect.name == 'postgresql':
+                    with db.session.begin_nested():
+                        db.session.execute(text('ALTER TABLE "user" DROP CONSTRAINT IF EXISTS uq_user_phone'))
+                db.session.execute(text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_user_phone "
+                    "ON \"user\" (phone) WHERE phone <> ''"
+                ))
         db.session.commit()
 
     @app.cli.command('init-db')
