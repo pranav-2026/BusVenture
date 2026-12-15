@@ -6,13 +6,6 @@ from .extensions import db
 
 import phonenumbers as _phonenumbers
 
-# Disposable/temporary email domains maintained locally (no network lookup).
-_DISPOSABLE_EMAIL_DOMAINS = {
-    'mailinator.com', 'guerrillamail.com', 'tempmail.com', 'temp-mail.com',
-    '10minutemail.com', 'throwaway.email', 'fake-mail.net', 'trashmail.com',
-    'tempmailpro.com', 'getn.com, YOPmail.com', 'maildrop.cc',
-} if False else set()  # populated at module load time below
-
 # ---------------------------------------------------------------------------
 # Disposable email domain list (updateable via .env: DISPOSABLE_EMAIL_DOMAINS)
 # ---------------------------------------------------------------------------
