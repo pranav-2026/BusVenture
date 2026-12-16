@@ -8,6 +8,6 @@ document.addEventListener('DOMContentLoaded',()=>{
   applyTheme(saved==='dark'||saved==='light'?saved:preferred);
   const accentMap={red:['#c92335','#a91d2c'],blue:['#2463b5','#174b91'],violet:['#7651b5','#56378d'],green:['#16845d','#106544']};
   let accent='red';try{accent=localStorage.getItem('bv_accent_v1')||'red'}catch(e){}
-  const colors=accentMap[accent]||accentMap.red;root.style.setProperty('--red',colors[0]);root.style.setProperty('--red-dark',colors[1]);
+  const colors=accentMap[accent]||accentMap.red;root.style.setProperty('--primary-red',colors[0]);root.style.setProperty('--primary-red-dark',colors[1]);
   button?.addEventListener('click',()=>applyTheme(root.dataset.theme==='dark'?'light':'dark'));
 });
