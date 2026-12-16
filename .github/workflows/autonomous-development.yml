@@ -1,7 +1,7 @@
 name: BusVenture Autonomous Development
 
 on:
-  # CHANGE THIS CRON to change the coding agent schedule (UTC; see docs/intelligence/SCHEDULES.md).
+  # Manual-only: no recurring coding-agent schedule is active.
   workflow_dispatch:
 
 concurrency:

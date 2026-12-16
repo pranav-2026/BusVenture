@@ -408,3 +408,56 @@ def test_invalid_or_out_of_order_trip_stop_is_rejected(app):
         db.session.add_all([a,b]); db.session.commit()
         with pytest.raises(ValueError):
             selected_trip_stops(trip, a.id, b.id)
+
+
+def test_homepage_search_form_has_source_destination_date(client):
+    response = client.get('/')
+    assert response.status_code == 200
+    html = response.data.decode('utf-8')
+    assert 'name="from"' in html
+    assert 'name="to"' in html
+    assert 'name="date"' in html
+    assert 'action="/search"' in html
+
+
+def test_login_and_register_pages_render(client):
+    login = client.get('/auth/login')
+    assert login.status_code == 200
+    assert b'name="email"' in login.data
+    assert b'name="password"' in login.data
+    register = client.get('/auth/register')
+    assert register.status_code == 200
+    assert b'name="name"' in register.data
+    assert b'name="role"' in register.data
+
+
+def test_admin_sidebar_renders_navigation_links(client, app):
+    with app.app_context():
+        user = User(name='Admin Pro', email='adminpro@example.test', role='admin', status='active')
+        user.set_password('StrongAdmin123!')
+        db.session.add(user); db.session.commit()
+    client.post('/auth/login', data={'email': 'adminpro@example.test', 'password': 'StrongAdmin123!'})
+    response = client.get('/admin/dashboard')
+    assert response.status_code == 200
+    assert b'Operators management' in response.data
+    assert b'Security logs' in response.data
+    assert b'Commission rules' in response.data
+    assert b'Bookings CSV' in response.data
+
+
+def test_operator_dashboard_renders_trip_booking_count(client, app):
+    with app.app_context():
+        op = User(name='Operator', email='opdash@example.test', role='operator', status='approved')
+        op.set_password('StrongOperator123!')
+        db.session.add(op); db.session.flush()
+        bus = Bus(operator_id=op.id, name='Express', number='TN09DASH', seats=36)
+        route = BusRoute(operator_id=op.id, source='Salem', destination='Chennai')
+        db.session.add_all([bus, route]); db.session.flush()
+        departure = datetime.now() + timedelta(days=1)
+        trip = Trip(bus_id=bus.id, route_id=route.id, departure=departure, arrival=departure + timedelta(hours=5), fare=500)
+        db.session.add(trip); db.session.commit()
+        trip_id = trip.id
+    client.post('/auth/login', data={'email': 'opdash@example.test', 'password': 'StrongOperator123!'})
+    response = client.get(f'/operator/dashboard?trip_id={trip_id}')
+    assert response.status_code == 200
+    assert b'Total bookings for this trip' in response.data
