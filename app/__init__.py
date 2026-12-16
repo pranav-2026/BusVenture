@@ -140,6 +140,23 @@ def create_app(config_class=Config):
         if 'rate_limit' in tables_now and db.engine.dialect.name == 'postgresql':
             with db.session.begin_nested():
                 db.session.execute(text('ALTER TABLE rate_limit ALTER COLUMN key TYPE VARCHAR(255)'))
+        # seat_map (B2): additive new table. db.create_all() already creates it
+        # on fresh installs; this IF NOT EXISTS guard covers existing databases
+        # upgraded without a full recreate, preserving all existing data.
+        if 'seat_map' not in tables_now:
+            db.session.execute(text(
+                'CREATE TABLE IF NOT EXISTS seat_map ('
+                'id INTEGER PRIMARY KEY, '
+                'trip_id INTEGER NOT NULL REFERENCES trip(id), '
+                'source VARCHAR(20) NOT NULL DEFAULT \'legacy\', '
+                'version VARCHAR(32) NOT NULL DEFAULT \'2+2\', '
+                'data TEXT NOT NULL DEFAULT \'{}\', '
+                'created_at DATETIME DEFAULT CURRENT_TIMESTAMP, '
+                'CONSTRAINT uq_seat_map_trip UNIQUE (trip_id))'
+            ))
+            db.session.execute(text(
+                'CREATE INDEX IF NOT EXISTS ix_seat_map_trip_id ON seat_map (trip_id)'
+            ))
         db.session.commit()
 
     @app.cli.command('init-db')

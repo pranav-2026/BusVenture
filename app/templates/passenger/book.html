@@ -1,26 +1,17 @@
 {% extends 'base.html' %}{% block title %}Choose seats · BusVenture{% endblock %}
-{% macro seat_grid(bus, booked, held, genders, field_name) -%}
+{% macro seat_grid(seat_rows, booked, held, genders, field_name) -%}
 <div class="seat-map-panel"><div class="seat-legend"><span><span class="seat available"></span> Available</span><span><span class="seat selected"></span> Selected</span><span><span class="seat booked"></span> Booked</span><span><span class="seat held"></span> Held</span><span><span class="seat female-seat"></span> Female preference</span></div>
 <div class="bus-map-wrap"><div class="bus-front"><span>FRONT OF BUS</span><div class="steering">◉<small>DRIVER</small></div></div><div class="bus-body">
 <div class="seat-columns">
-{% set cols = ['A','B','C'] if bus.seat_layout == '2+1' else ['A','B','C','D'] %}
-{% set per_row = cols|length %}
-{% for row in range(1, (bus.seats + per_row - 1)//per_row + 1) %}
-<div class="seat-row {{ 'seat-row-2-1' if bus.seat_layout == '2+1' else '' }}"><span class="row-number">{{ row }}</span>
-{% for col in cols[:2] %}
-{% set seat = row|string + col %}
-{% if (row-1)*per_row + loop.index0 < bus.seats %}
-<label class="seat-label"><input type="checkbox" name="{{ field_name }}" value="{{ seat }}" {% if seat in booked or seat in held %}disabled{% endif %}>
-<span class="seat {{ 'booked' if seat in booked else ('held' if seat in held else 'available') }} {{ 'female-seat' if seat in genders and genders[seat]=='female' else '' }}" title="{{ seat }}{% if seat in genders %} · {{ genders[seat] }}{% endif %}">{{ seat }}{% if seat in genders and genders[seat]=='female' %}<small>F</small>{% elif seat in genders and genders[seat]=='male' %}<small>M</small>{% endif %}</span></label>
-{% endif %}
-{% endfor %}
-<span class="aisle-space">AISLE</span>
-{% for col in cols[2:] %}
-{% set seat = row|string + col %}
-{% if (row-1)*per_row + loop.index0 + 2 < bus.seats %}
-<label class="seat-label"><input type="checkbox" name="{{ field_name }}" value="{{ seat }}" {% if seat in booked or seat in held %}disabled{% endif %}>
-<span class="seat {{ 'booked' if seat in booked else ('held' if seat in held else 'available') }} {{ 'female-seat' if seat in genders and genders[seat]=='female' else '' }}" title="{{ seat }}{% if seat in genders %} · {{ genders[seat] }}{% endif %}">{{ seat }}{% if seat in genders and genders[seat]=='female' %}<small>F</small>{% elif seat in genders and genders[seat]=='male' %}<small>M</small>{% endif %}</span></label>
-{% endif %}
+{% for row in seat_rows %}
+<div class="seat-row"><span class="row-number">{{ row.number }}</span>
+{% for seat in row.seats %}
+{% set seat_id = seat.id %}
+{% set seat_status = 'booked' if seat_id in booked else ('held' if seat_id in held else 'available') %}
+{% set seat_disabled = seat_id in booked or seat_id in held %}
+{% set seat_gender = genders.get(seat_id) if genders else None %}
+<label class="seat-label"><input type="checkbox" name="{{ field_name }}" value="{{ seat_id }}" {% if seat_disabled %}disabled{% endif %}>
+<span class="seat {{ seat_status }} {{ 'female-seat' if seat_gender=='female' else '' }}" title="{{ seat_id }}{% if seat_gender %} · {{ seat_gender }}{% endif %}">{{ seat_id }}{% if seat_gender=='female' %}<small>F</small>{% elif seat_gender=='male' %}<small>M</small>{% endif %}</span></label>
 {% endfor %}
 </div>
 {% endfor %}
@@ -29,8 +20,8 @@
 {% block content %}
 <div class="page-heading"><div><span class="eyebrow">YOUR JOURNEY · SEAT SELECTION</span><h1>Choose your seats</h1><p>{{ trip.route.source }} → {{ trip.route.destination }} · {{ trip.departure.strftime('%d %b %Y, %I:%M %p') }}</p></div><a class="btn light" href="{{ url_for('main.search') }}">Change bus</a></div>
 <div class="booking-layout seat-booking-layout"><section class="seat-panel">
-{{ seat_grid(trip.bus, booked, held, genders, 'seats') }}
-{% if return_trip %}<div class="return-seat-block"><h3>Return journey seats</h3><p>{{ return_trip.route.source }} → {{ return_trip.route.destination }} · {{ return_trip.departure.strftime('%d %b %Y, %I:%M %p') }}</p>{{ seat_grid(return_trip.bus, return_booked, return_held, return_genders, 'return_seats') }}</div>{% endif %}
+{{ seat_grid(seat_rows, booked, held, genders, 'seats') }}
+{% if return_trip %}<div class="return-seat-block"><h3>Return journey seats</h3><p>{{ return_trip.route.source }} → {{ return_trip.route.destination }} · {{ return_trip.departure.strftime('%d %b %Y, %I:%M %p') }}</p>{{ seat_grid(return_seat_rows, return_booked, return_held, return_genders, 'return_seats') }}</div>{% endif %}
 {% if boarding_stops or drop_stops %}<div class="seat-extras"><h3>Outbound boarding & drop points</h3>
 <label>Boarding point<select name="boarding_stop" required>{% for stop in boarding_stops %}<option value="{{ stop.id }}" data-charge="{{ stop.extra_charge }}">{{ stop.name }}{% if stop.landmark %} · {{ stop.landmark }}{% endif %} · +₹{{ '%.2f'|format(stop.extra_charge) }}</option>{% endfor %}</select></label>
 <label>Dropping point<select name="drop_stop" required>{% for stop in drop_stops %}<option value="{{ stop.id }}" data-charge="{{ stop.extra_charge }}">{{ stop.name }}{% if stop.landmark %} · {{ stop.landmark }}{% endif %} · +₹{{ '%.2f'|format(stop.extra_charge) }}</option>{% endfor %}</select></label></div>{% endif %}
