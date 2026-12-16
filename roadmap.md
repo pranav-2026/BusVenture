@@ -282,14 +282,15 @@ Only the project owner may change roadmap priorities, reorder phases, approve ex
 - Any forecasts or recommendations must be labelled estimates; never imply real-time GPS, real settlements or certified accounting where integrations do not exist.
 - Test aggregation accuracy, time zones/date boundaries, empty datasets, operator isolation, large datasets and export correctness.
 
-## B5 — Professional UI/UX
+## B5 — UI/UX scope boundary (page redesign handled separately)
 
-**Outcome:** Deliver a coherent, responsive and accessible passenger, operator and admin experience.
+**Owner instruction (2026-12-16):** Do not undertake general UI/UX redesign or page-level visual changes as part of this Segment B programme. Another ChatGPT conversation has a separate task for the other pages.
 
-- Continue the existing UI/UX work in PR #41 rather than creating a duplicate redesign. PR #41 must pass template parsing, route/render smoke tests, JavaScript/CSS checks, accessibility checks and full regression tests before acceptance.
-- Preserve the existing light/dark theme, admin-configured accent, homepage journey search, login/registration/CSRF flows, OTP deferrals, dashboards, booking, seat selection, exports and all role-specific navigation.
-- Improve mobile layouts, keyboard operation, focus states, contrast, labels, loading/empty/error states and consistent components.
-- No UI change may remove, silently rename or visually detach a working business action.
+- Exclude general passenger, operator and admin page redesign, global themes, navigation restyling, homepage redesign and unrelated responsive/layout polish from B2–B6.
+- Do not continue, expand, merge or modify PR #41 as part of this programme. Its UI/UX work belongs to the separate task/chat and must be coordinated there.
+- The only UI/UX work included here is the interface strictly necessary for B2's bus seat-layout customization editor: its canvas, component palette, properties, controls, validation feedback, preview and accessible drag/keyboard interactions.
+- Preserve existing page appearance and behaviour outside that editor. Do not alter unrelated templates, CSS, navigation or shared components.
+- If a shared component change is genuinely unavoidable for the seat-layout editor, keep it minimal, isolated and document the reason in the B2 PR.
 
 ## B6 — Final security, performance and production-readiness audit
 
