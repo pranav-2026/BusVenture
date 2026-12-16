@@ -311,4 +311,3 @@ Only the project owner may change roadmap priorities, reorder phases, approve ex
 Every objective must have a focused branch and PR, explicit acceptance criteria, tests for new and existing behaviour, accurate PASS/FAIL/NOT RUN/BLOCKED reporting, independent Kilo review of the exact latest commit, and a correction/re-review cycle for genuine findings. Preserve the existing Flask/Jinja application and current database/auth integrations unless a separately approved architecture change is required. Do not introduce paid services or unapproved dependencies. The owner alone approves merges and releases.
 
 **Status rule:** A feature is complete only after implementation, independent QA, passing required checks, owner approval and merge. A PR or agent completion report alone is not completion.
->>>>>>> cc817a7a (docs: limit Segment B UI work to seat-layout editor)
