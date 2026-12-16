@@ -276,3 +276,171 @@ def test_designer_get_loads_saved_layout(app, client):
     assert response.status_code == 200
     assert b'c1' in response.data
 
+
+# ---------------------------------------------------------------------------
+# Server-side grid validation
+# ---------------------------------------------------------------------------
+
+def test_designer_post_rejects_invalid_grid_orientation(app, client):
+    with app.app_context():
+        operator, bus = make_operator_and_bus()
+        bus_id = bus.id
+    login_operator(app, client)
+    payload = {
+        'components': [],
+        'grid': {'orientation': 'diagonal'},
+        'version': '1.0.0',
+    }
+    response = client.post(f'/operator/seat-layout/{bus_id}', json=payload)
+    assert response.status_code == 400
+    data = response.get_json()
+    assert data['ok'] is False
+    assert any('orientation' in e for e in data['errors'])
+
+
+def test_designer_post_rejects_grid_rows_out_of_range(app, client):
+    with app.app_context():
+        operator, bus = make_operator_and_bus()
+        bus_id = bus.id
+    login_operator(app, client)
+    payload = {
+        'components': [],
+        'grid': {'rows': 0, 'cols': 40, 'spacing': 20, 'aisle_width': 60, 'orientation': 'horizontal'},
+        'version': '1.0.0',
+    }
+    response = client.post(f'/operator/seat-layout/{bus_id}', json=payload)
+    assert response.status_code == 400
+    data = response.get_json()
+    assert data['ok'] is False
+    assert any('rows' in e for e in data['errors'])
+
+
+# ---------------------------------------------------------------------------
+# Server-side component-count limits
+# ---------------------------------------------------------------------------
+
+def test_designer_post_rejects_too_many_components(app, client):
+    with app.app_context():
+        operator, bus = make_operator_and_bus()
+        bus_id = bus.id
+    login_operator(app, client)
+    components = [
+        {'id': f'c{i}', 'type': 'seat', 'x': 10 + i, 'y': 10, 'width': 10, 'height': 10}
+        for i in range(201)
+    ]
+    payload = {'components': components, 'grid': {}, 'version': '1.0.0'}
+    response = client.post(f'/operator/seat-layout/{bus_id}', json=payload)
+    assert response.status_code == 400
+    data = response.get_json()
+    assert data['ok'] is False
+    assert any('too many components' in e for e in data['errors'])
+
+
+def test_designer_post_rejects_too_many_seats(app, client):
+    with app.app_context():
+        operator, bus = make_operator_and_bus()
+        bus_id = bus.id
+    login_operator(app, client)
+    components = [
+        {'id': f's{i}', 'type': 'seat', 'x': 10 + i, 'y': 10, 'width': 10, 'height': 10}
+        for i in range(121)
+    ]
+    payload = {'components': components, 'grid': {}, 'version': '1.0.0'}
+    response = client.post(f'/operator/seat-layout/{bus_id}', json=payload)
+    assert response.status_code == 400
+    data = response.get_json()
+    assert data['ok'] is False
+    assert any('too many seat' in e for e in data['errors'])
+
+
+# ---------------------------------------------------------------------------
+# Server-side overlap / collision validation
+# ---------------------------------------------------------------------------
+
+def test_designer_post_rejects_overlapping_seats(app, client):
+    with app.app_context():
+        operator, bus = make_operator_and_bus()
+        bus_id = bus.id
+    login_operator(app, client)
+    payload = {
+        'components': [
+            {'id': 'c1', 'type': 'seat', 'x': 10, 'y': 10, 'width': 40, 'height': 20},
+            {'id': 'c2', 'type': 'seat', 'x': 25, 'y': 10, 'width': 40, 'height': 20},  # overlaps c1
+        ],
+        'grid': {},
+        'version': '1.0.0',
+    }
+    response = client.post(f'/operator/seat-layout/{bus_id}', json=payload)
+    assert response.status_code == 400
+    data = response.get_json()
+    assert data['ok'] is False
+    assert any('overlaps' in e for e in data['errors'])
+
+
+def test_designer_post_accepts_adjacent_non_overlapping_seats(app, client):
+    with app.app_context():
+        operator, bus = make_operator_and_bus()
+        bus_id = bus.id
+    login_operator(app, client)
+    payload = {
+        'components': [
+            {'id': 'c1', 'type': 'seat', 'x': 10, 'y': 10, 'width': 40, 'height': 20},
+            {'id': 'c2', 'type': 'seat', 'x': 50, 'y': 10, 'width': 40, 'height': 20},  # adjacent, no overlap
+        ],
+        'grid': {},
+        'version': '1.0.0',
+    }
+    response = client.post(f'/operator/seat-layout/{bus_id}', json=payload)
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data['ok'] is True
+
+
+def test_designer_post_allows_aisle_to_overlap_seat(app, client):
+    with app.app_context():
+        operator, bus = make_operator_and_bus()
+        bus_id = bus.id
+    login_operator(app, client)
+    payload = {
+        'components': [
+            {'id': 'c1', 'type': 'seat', 'x': 10, 'y': 10, 'width': 40, 'height': 20},
+            {'id': 'a1', 'type': 'aisle', 'x': 30, 'y': 0, 'width': 60, 'height': 600},  # overlaps c1 but aisle is exempt
+        ],
+        'grid': {},
+        'version': '1.0.0',
+    }
+    response = client.post(f'/operator/seat-layout/{bus_id}', json=payload)
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data['ok'] is True
+
+
+# ---------------------------------------------------------------------------
+# Legacy booking flow remains unaffected (regression guard)
+# ---------------------------------------------------------------------------
+
+def test_legacy_seat_layout_still_used_by_valid_seats(app):
+    from app.routes import valid_seats
+    from app.models import Trip, BusRoute
+    from datetime import datetime, timedelta
+    with app.app_context():
+        operator, bus = make_operator_and_bus()
+        route = BusRoute(operator_id=operator.id, source='S', destination='D')
+        db.session.add(route); db.session.flush()
+        trip = Trip(bus_id=bus.id, route_id=route.id,
+                    departure=datetime.now() + timedelta(days=2),
+                    arrival=datetime.now() + timedelta(days=2, hours=6), fare=500)
+        db.session.add(trip); db.session.commit()
+        bus.seat_layout = '2+1'
+        db.session.commit()
+        trip_id = trip.id
+        db.session.expire_all()
+        trip = db.session.get(Trip, trip_id)
+        assert valid_seats(trip, ['1A', '1B', '1C']) is True
+        assert valid_seats(trip, ['1D']) is False
+        bus.seat_layout = '2+2'
+        db.session.commit()
+        trip = db.session.get(Trip, trip_id)
+        assert valid_seats(trip, ['1A', '1B', '1C', '1D']) is True
+        assert valid_seats(trip, ['1E']) is False
+

@@ -1052,7 +1052,14 @@ def seat_layout_designer(bus_id):
         'seat', 'driver', 'steering', 'door', 'window', 'aisle', 'exit',
         'sleeper', 'washroom', 'stairs',
     }
+    # Component types that occupy solid space and must not overlap each other.
+    SOLID_TYPES = {
+        'seat', 'driver', 'steering', 'door', 'window', 'exit',
+        'sleeper', 'washroom', 'stairs',
+    }
     CANVAS_W, CANVAS_H = 800, 600
+    MAX_COMPONENTS = 200
+    MAX_SEATS = 120  # generous upper bound; individual bus.seats still governs bookings
 
     if request.method == 'POST':
         payload = request.get_json(force=True, silent=True) or {}
@@ -1066,10 +1073,43 @@ def seat_layout_designer(bus_id):
         description = str(payload.get('description', ''))[:200]
 
         errors = []
+
+        # ---- Grid validation ----
+        if not isinstance(grid, dict):
+            errors.append('grid must be an object')
+        else:
+            try:
+                grid_rows = int(grid.get('rows', 30))
+                grid_cols = int(grid.get('cols', 40))
+                grid_spacing = int(grid.get('spacing', 20))
+                grid_aisle = int(grid.get('aisle_width', 60))
+            except (TypeError, ValueError):
+                grid_rows = grid_cols = grid_spacing = grid_aisle = None
+                errors.append('grid rows/cols/spacing/aisle_width must be integers')
+            grid_orientation = grid.get('orientation', 'horizontal')
+            if grid_orientation not in ('horizontal', 'vertical'):
+                errors.append('grid orientation must be "horizontal" or "vertical"')
+            if grid_rows is not None:
+                if not 1 <= grid_rows <= 100:
+                    errors.append('grid rows must be between 1 and 100')
+                if not 1 <= grid_cols <= 100:
+                    errors.append('grid cols must be between 1 and 100')
+                if grid_spacing is not None and not 1 <= grid_spacing <= 200:
+                    errors.append('grid spacing must be between 1 and 200')
+                if grid_aisle is not None and not 0 <= grid_aisle <= 200:
+                    errors.append('grid aisle_width must be between 0 and 200')
+
+        # ---- Component validation ----
         if not isinstance(components, list):
             errors.append('components must be a list')
         else:
+            if len(components) > MAX_COMPONENTS:
+                errors.append(f'too many components (max {MAX_COMPONENTS})')
+            seat_count = sum(1 for c in components if isinstance(c, dict) and c.get('type') == 'seat')
+            if seat_count > MAX_SEATS:
+                errors.append(f'too many seat components (max {MAX_SEATS})')
             seen_ids = set()
+            normalized = []  # (x, y, w, h, type, cid) for solid overlap checks
             for idx, comp in enumerate(components):
                 if not isinstance(comp, dict):
                     errors.append(f'component {idx}: must be an object')
@@ -1085,6 +1125,7 @@ def seat_layout_designer(bus_id):
                 ctype = comp.get('type')
                 if ctype not in ALLOWED_TYPES:
                     errors.append(f'component {cid}: invalid type {ctype!r}')
+                    continue
                 try:
                     x = float(comp.get('x', 0))
                     y = float(comp.get('y', 0))
@@ -1098,8 +1139,38 @@ def seat_layout_designer(bus_id):
                     continue
                 if x + w > CANVAS_W or y + h > CANVAS_H:
                     errors.append(f'component {cid}: exceeds canvas bounds')
+                    continue
+                normalized.append((x, y, w, h, ctype, cid))
+
+        # ---- Overlap / collision validation (solid components only) ----
+        if not errors:
+            for i in range(len(normalized)):
+                xi, yi, wi, hi, ti, idi = normalized[i]
+                if ti not in SOLID_TYPES:
+                    continue
+                for j in range(i + 1, len(normalized)):
+                    xj, yj, wj, hj, tj, idj = normalized[j]
+                    if tj not in SOLID_TYPES:
+                        continue
+                    # Bounding-box intersection with a 1px tolerance.
+                    if (xi < xj + wj and xi + wi > xj and
+                            yi < yj + hj and yi + hi > yj):
+                        errors.append(
+                            f'component {idi} ({ti}) overlaps component {idj} ({tj})'
+                        )
+                        break
+
         if errors:
             return {'ok': False, 'errors': errors}, 400
+
+        # Normalise grid for storage using validated values.
+        grid_out = {
+            'rows': grid_rows if grid_rows is not None else 30,
+            'cols': grid_cols if grid_cols is not None else 40,
+            'spacing': grid_spacing if grid_spacing is not None else 20,
+            'aisle_width': grid_aisle if grid_aisle is not None else 60,
+            'orientation': grid_orientation,
+        }
 
         # Versioned persistence: deactivate prior active layout, store new one.
         GeometryLayout.query.filter_by(bus_id=bus.id, is_active=True).update(
@@ -1110,7 +1181,7 @@ def seat_layout_designer(bus_id):
             version=version,
             name=name,
             description=description,
-            data=json.dumps({'components': components, 'grid': grid}),
+            data=json.dumps({'components': components, 'grid': grid_out}),
             is_active=True,
         )
         db.session.add(layout)

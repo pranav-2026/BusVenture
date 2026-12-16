@@ -10,6 +10,21 @@ This document describes the additive schema change introduced by PR #45 (Segment
 
 **This is an additive change.** It creates a new table only. It does not alter, drop, or migrate any existing table or data. The legacy `Bus.seat_layout` column (`2+2` / `2+1`) and all existing booking, seat-hold (`SeatHold`), and booked-seat (`BookedSeat`) records are untouched and remain the server-authoritative source for passenger seat selection until a separately reviewed integration promotes geometry layouts into the booking flow.
 
+## B2 acceptance criteria — implementation status
+
+This PR implements the GeometryLayout model and the operator seat-layout designer (canvas, palette, drag-and-drop, save/load, server validation). The following B2 acceptance criteria are addressed:
+
+- Criterion 1 (canvas + palette + properties): implemented in `app/templates/operator/seat_layout.html`.
+- Criterion 2 (draggable + keyboard-operable placement): implemented (mouse drag from palette/onto canvas, arrow-key movement).
+- Criterion 4 (versioned, persisted layout; server validates dimensions/types/bounds): implemented (`app/routes.py` `seat_layout_designer`, `app/models.py` `GeometryLayout`).
+- Criterion 5 (undo/redo): implemented in the template.
+
+The following criterion is **NOT implemented** in this PR and remains a remaining acceptance criterion:
+
+- Criterion 6 (passenger seat map, booking validation, holds and booked-seat records use the same server-authoritative geometry layout): **not implemented.** The `GeometryLayout` stores arbitrary visual components (seat/driver/door/…) at x/y positions; it does not derive stable passenger-facing seat identifiers (e.g. `1A`, `1B`). The passenger seat map (`app/templates/passenger/book.html`), `valid_seats()` (`app/routes.py:107`), seat holds (`SeatHold`), and booked-seat records (`BookedSeat`) all continue to use the legacy `Bus.seat_layout` column. Wiring geometry into the passenger booking flow would require deriving seat IDs from geometry components and risks changing existing seat labels/reservations. Per B2 criterion 7, the layout must remain locked once trips/bookings exist, and any integration must be a separately reviewed change with a migration proving existing seat labels and reservations remain unchanged. Do not enable geometry-driven passenger booking in this PR.
+
+- Criterion 7 (preserve legacy layouts/bookings; lock after trips exist): partially — legacy `Bus.seat_layout` flow is untouched and preserved; the `GeometryLayout.is_active` flag exists but is not yet enforced against existing trips/bookings (enforcement left to the separate integration change).
+
 ## Model (app/models.py)
 
 ```python
@@ -24,7 +39,7 @@ class GeometryLayout(db.Model):
     is_active = db.Column(db.Boolean, default=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, onupdate=datetime.utcnow)
-    bus = db.relationship('Bus', backref='geometry_layouts', cascade='all, delete-orphan')
+    bus = db.relationship('Bus', backref=db.backref('geometry_layouts', lazy=True, cascade='all, delete-orphan'))
 ```
 
 ## How the table is created

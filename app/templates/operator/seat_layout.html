@@ -24,7 +24,7 @@
     </div>
     <div id="validation-msg" style="margin-top:8px; padding:6px; background:#fdecea; color:#c92335; font-size:12px; border-radius:4px; display:none;"></div>
     <div style="margin-top:8px; font-size:12px; color:#555;">
-      Drag components onto the canvas. Click a component to select and edit it. Arrow keys move the selection.
+      Drag a component from the palette onto the canvas, or click to place it at the centre. Click a component on the canvas to select and edit it; arrow keys move the selection.
     </div>
   </div>
   <div class="col-md-8">
@@ -79,9 +79,11 @@ const COMPONENT_COLORS = {
 let components = {{ layout.components | tojson if layout and layout.components else '[]' }};
 let grid = {{ layout.grid | tojson if layout and layout.grid else '{"rows":30,"cols":40,"spacing":20,"aisle_width":60,"orientation":"horizontal"}' }};
 let selectedIndex = null;
-let dragging = null;
+let dragging = null;          // {mode:'canvas',index,offsetX,offsetY} or {mode:'palette',type}
+let dragStart = null;         // {x,y} used to distinguish click vs drag
 let undoStack = [];
 let redoStack = [];
+const DRAG_THRESHOLD_PX = 4;
 
 function pushUndo() {
   undoStack.push(JSON.parse(JSON.stringify(components)));
@@ -155,6 +157,7 @@ function renderProperties() {
     input.value = f.value;
     input.style.width = '110px';
     input.addEventListener('input', () => {
+      pushUndo();                                       // undoable property change
       comp[f.key] = parseFloat(input.value) || 0;
       clampComponent(comp);
       drawCanvas();
@@ -168,7 +171,7 @@ function renderProperties() {
   delBtn.className = 'btn tiny danger';
   delBtn.style.marginTop = '6px';
   delBtn.addEventListener('click', () => {
-    pushUndo();
+    pushUndo();                                         // undoable deletion
     components.splice(selectedIndex, 1);
     selectedIndex = null;
     renderProperties();
@@ -185,7 +188,7 @@ function clampComponent(comp) {
 }
 
 function addComponent(type, x, y) {
-  pushUndo();
+  pushUndo();                                           // undoable addition
   const size = DEFAULT_SIZES[type] || {w: 40, h: 20};
   const cid = 'comp-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
   components.push({
@@ -296,27 +299,33 @@ function undoRedo(action) {
 
 function clearCanvas() {
   if (!confirm('Clear all components from the canvas?')) return;
-  pushUndo();
+  pushUndo();                                           // undoable clear
   components = [];
   selectedIndex = null;
   renderProperties();
   drawCanvas();
 }
 
-// Palette: click adds a component at canvas center
+// Palette: mousedown starts a drag from the palette (drag-and-drop onto canvas)
 document.querySelectorAll('.palette-item').forEach(btn => {
-  btn.addEventListener('click', function() {
-    addComponent(this.dataset.type, 200, 200);
+  btn.addEventListener('mousedown', e => {
+    dragging = {mode: 'palette', type: btn.dataset.type};
+    dragStart = {x: e.pageX, y: e.pageY};
+    e.preventDefault();
   });
 });
 
-// Canvas: mousedown starts drag or selects
+// Canvas: mousedown selects an existing component to drag, or deselects
 canvas.addEventListener('mousedown', e => {
   const rect = canvas.getBoundingClientRect();
   const mx = e.clientX - rect.left;
   const my = e.clientY - rect.top;
   if (selectComponentAt(mx, my)) {
-    dragging = {index: selectedIndex, offsetX: mx - (components[selectedIndex].x || 0), offsetY: my - (components[selectedIndex].y || 0)};
+    dragging = {mode: 'canvas', index: selectedIndex,
+                offsetX: mx - (components[selectedIndex].x || 0),
+                offsetY: my - (components[selectedIndex].y || 0)};
+    pushUndo();                                         // snapshot before drag (undoable move)
+    dragStart = {x: e.pageX, y: e.pageY};
     return;
   }
   selectedIndex = null;
@@ -324,27 +333,51 @@ canvas.addEventListener('mousedown', e => {
   drawCanvas();
 });
 
-// Window: move dragged component
+// Window: move a dragged component (canvas) or track a palette drag
 window.addEventListener('mousemove', e => {
   if (!dragging) return;
-  const rect = canvas.getBoundingClientRect();
-  const mx = e.clientX - rect.left;
-  const my = e.clientY - rect.top;
-  const comp = components[dragging.index];
-  comp.x = mx - dragging.offsetX;
-  comp.y = my - dragging.offsetY;
-  clampComponent(comp);
-  renderProperties();
-  drawCanvas();
+  if (dragging.mode === 'canvas') {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const comp = components[dragging.index];
+    comp.x = mx - dragging.offsetX;
+    comp.y = my - dragging.offsetY;
+    clampComponent(comp);
+    renderProperties();
+    drawCanvas();
+  }
+  // palette mode: no live mutation; drop decided on mouseup
 });
 
-window.addEventListener('mouseup', () => { dragging = null; });
+window.addEventListener('mouseup', e => {
+  if (dragging && dragging.mode === 'palette') {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const moved = dragStart &&
+      (Math.abs(e.pageX - dragStart.x) > DRAG_THRESHOLD_PX ||
+       Math.abs(e.pageY - dragStart.y) > DRAG_THRESHOLD_PX);
+    const overCanvas = mx >= 0 && mx <= CANVAS_W && my >= 0 && my <= CANVAS_H;
+    if (overCanvas && moved) {
+      // True drag-and-drop: add component at the drop position on the canvas
+      addComponent(dragging.type, mx, my);
+    } else if (!moved) {
+      // Plain click on palette: add at canvas centre
+      addComponent(dragging.type, 200, 200);
+    }
+    // If moved but not over canvas: drag cancelled, nothing added
+  }
+  dragging = null;
+  dragStart = null;
+});
 
-// Keyboard: arrow keys move selected component; Delete removes it
+// Keyboard: arrow keys move selected component (undoable); Delete removes it
 window.addEventListener('keydown', e => {
   if (selectedIndex === null || selectedIndex === undefined) return;
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
     e.preventDefault();
+    pushUndo();                                         // undoable keyboard move
     const step = e.shiftKey ? 10 : 1;
     const comp = components[selectedIndex];
     if (e.key === 'ArrowLeft') comp.x = (comp.x || 0) - step;
@@ -357,7 +390,7 @@ window.addEventListener('keydown', e => {
   }
   if (e.key === 'Delete' || e.key === 'Backspace') {
     e.preventDefault();
-    pushUndo();
+    pushUndo();                                         // undoable deletion
     components.splice(selectedIndex, 1);
     selectedIndex = null;
     renderProperties();
