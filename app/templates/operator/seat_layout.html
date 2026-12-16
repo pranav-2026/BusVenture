@@ -1,4 +1,11 @@
-{% extends 'base.html' %}{% block content %}<h1>Seat Layout Designer</h1>
+{% extends 'base.html' %}
+{% block content %}
+<input type="hidden" id="csrf-token" value="{{ csrf_token() }}">
+
+<h1>Seat Layout Designer</h1>
+{% if bus %}
+<p class="muted small">Designing layout for <strong>{{ bus.name }}</strong> ({{ bus.number }}) &middot; {{ bus.seats }} seats &middot; <a href="{{ url_for('operator.manage_bus') }}">&lt; Back to fleet</a></p>
+{% endif %}
 
 <div class="row">
   <div class="col-md-4">
@@ -15,98 +22,350 @@
       <button class="palette-item" data-type="washroom">Washroom</button>
       <button class="palette-item" data-type="stairs">Stairs</button>
     </div>
+    <div id="validation-msg" style="margin-top:8px; padding:6px; background:#fdecea; color:#c92335; font-size:12px; border-radius:4px; display:none;"></div>
+    <div style="margin-top:8px; font-size:12px; color:#555;">
+      Drag components onto the canvas. Click a component to select and edit it. Arrow keys move the selection.
+    </div>
   </div>
   <div class="col-md-8">
     <h4>Canvas</h4>
-    <canvas id="layout-canvas" width="800" height="600" style="border:1px solid #ccc; background:#fff;"></canvas>
-    <div id="selected-props" style="margin-top:10px; padding:10px; background:#f5f5f5; min-height:80px;">
+    <div style="position:relative; display:inline-block;">
+      <canvas id="layout-canvas" width="800" height="600" style="border:1px solid #ccc; background:#fff; cursor:crosshair;"></canvas>
+    </div>
+    <div id="selected-props" style="margin-top:10px; padding:10px; background:#f5f5f5; min-height:80px; border-radius:4px;">
       Select a component to see properties
     </div>
   </div>
 </div>
 
-<button class="btn btn-primary" onclick="saveLayout()">Save Layout</button>
-<button class="btn btn-secondary" onclick="undoRedo('undo')">Undo</button>
-<button class="btn btn-secondary" onclick="undoRedo('redo')">Redo</script>
+<div style="margin-top:12px;">
+  <button class="btn btn-primary" onclick="saveLayout()">Save Layout</button>
+  <button class="btn btn-secondary" onclick="undoRedo('undo')">Undo</button>
+  <button class="btn btn-secondary" onclick="undoRedo('redo')">Redo</button>
+  <button class="btn btn-secondary" onclick="clearCanvas()">Clear</button>
+  <span id="save-status" style="margin-left:10px; font-size:12px;"></span>
+</div>
+
+<div style="margin-top:12px;">
+  <h5>Grid &amp; spacing</h5>
+  <label>Rows <input type="number" id="grid-rows" value="{{ grid.rows if grid and grid.rows else 30 }}" min="1" style="width:50px;"></label>
+  <label>Cols <input type="number" id="grid-cols" value="{{ grid.cols if grid and grid.cols else 40 }}" min="1" style="width:50px;"></label>
+  <label>Spacing (px) <input type="number" id="grid-spacing" value="{{ grid.spacing if grid and grid.spacing else 20 }}" min="1" style="width:60px;"></label>
+  <label>Aisle width (px) <input type="number" id="grid-aisle" value="{{ grid.aisle_width if grid and grid.aisle_width else 60 }}" min="0" style="width:60px;"></label>
+  <label>Orientation <select id="grid-orientation"><option {{ 'selected' if grid and grid.orientation == 'horizontal' else '' }}>horizontal</option><option {{ 'selected' if grid and grid.orientation == 'vertical' else '' }}>vertical</option></select></label>
+</div>
 
 <script>
 const canvas = document.getElementById('layout-canvas');
 const ctx = canvas.getContext('2d');
-const paletteItems = document.querySelectorAll('.palette-item');
-let selectedType = null;
-let components = [];
+const CANVAS_W = 800;
+const CANVAS_H = 600;
+const DEFAULT_SIZES = {
+  seat: {w: 40, h: 20}, driver: {w: 40, h: 20}, steering: {w: 30, h: 30},
+  door: {w: 40, h: 50}, window: {w: 30, h: 20}, aisle: {w: 60, h: 20},
+  exit: {w: 40, h: 60}, sleeper: {w: 80, h: 60}, washroom: {w: 40, h: 50}, stairs: {w: 40, h: 60}
+};
+const TYPE_LABELS = {
+  seat: 'Seat', driver: 'Driver', steering: 'Steering wheel', door: 'Door',
+  window: 'Window', aisle: 'Aisle', exit: 'Emergency Exit', sleeper: 'Sleeper berth',
+  washroom: 'Washroom', stairs: 'Stairs'
+};
+const COMPONENT_COLORS = {
+  seat: '#3498db', driver: '#e74c3c', steering: '#9b59b6', door: '#2ecc71',
+  window: '#f1c40f', aisle: '#95a5a6', exit: '#e67e22', sleeper: '#34495e',
+  washroom: '#e74c3c', stairs: '#9b59b6'
+};
+
+let components = {{ layout.components | tojson if layout and layout.components else '[]' }};
+let grid = {{ layout.grid | tojson if layout and layout.grid else '{"rows":30,"cols":40,"spacing":20,"aisle_width":60,"orientation":"horizontal"}' }};
+let selectedIndex = null;
+let dragging = null;
 let undoStack = [];
 let redoStack = [];
 
+function pushUndo() {
+  undoStack.push(JSON.parse(JSON.stringify(components)));
+  if (undoStack.length > 50) undoStack.shift();
+  redoStack = [];
+}
+
 function drawCanvas() {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
   ctx.fillStyle = '#fafafa';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
   ctx.strokeStyle = '#e0e0e0';
   ctx.lineWidth = 1;
-  for (let x = 0; x < canvas.width; x += 20) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, canvas.height);
-    ctx.stroke();
+  const spacing = grid.spacing || 20;
+  for (let x = 0; x <= CANVAS_W; x += spacing) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, CANVAS_H); ctx.stroke();
   }
-  for (let y = 0; y < canvas.height; y += 20) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(canvas.width, y);
-    ctx.stroke();
+  for (let y = 0; y <= CANVAS_H; y += spacing) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(CANVAS_W, y); ctx.stroke();
   }
-  const colors = { seat: '#3498db', driver: '#e74c3c', steering: '#9b59b6', door: '#2ecc71', window: '#f1c40f', aisle: '#95a5a6', exit: '#e67e22', sleeper: '#34495e', washroom: '#e74c3c', stairs: '#9b59b6' };
-  components.forEach(comp => {
-    const type = comp.type;
-    const x = comp.x || 0;
-    const y = comp.y || 0;
+  // Aisle marker (visual hint only)
+  const aisleW = grid.aisle_width || 60;
+  if (aisleW > 0) {
+    const cx = CANVAS_W / 2;
+    ctx.fillStyle = 'rgba(149,165,166,0.15)';
+    ctx.fillRect(cx - aisleW / 2, 0, aisleW, CANVAS_H);
+  }
+  components.forEach((comp, i) => {
     const w = comp.width || 40;
     const h = comp.height || 20;
-    ctx.fillStyle = colors[type] || '#999';
-    ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = '#666';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x, y, w, h);
+    ctx.fillStyle = COMPONENT_COLORS[comp.type] || '#999';
+    ctx.fillRect(comp.x || 0, comp.y || 0, w, h);
+    ctx.strokeStyle = (i === selectedIndex) ? '#c92335' : '#666';
+    ctx.lineWidth = (i === selectedIndex) ? 3 : 1;
+    ctx.strokeRect(comp.x || 0, comp.y || 0, w, h);
     ctx.fillStyle = '#000';
     ctx.font = '11px Arial';
-    ctx.fillText(type || 'component', x + 5, y + 12);
+    ctx.fillText(TYPE_LABELS[comp.type] || comp.type || 'component', (comp.x || 0) + 4, (comp.y || 0) + 14);
+    if (i === selectedIndex) {
+      ctx.fillStyle = 'rgba(201,35,53,0.2)';
+      ctx.fillRect((comp.x || 0) - 3, (comp.y || 0) - 3, w + 6, h + 6);
+    }
   });
 }
 
-paletteItems.forEach(btn => { btn.addEventListener('click', function() { selectedType = this.dataset.type; addComponent(selectedType); }); });
+function renderProperties() {
+  const container = document.getElementById('selected-props');
+  container.innerHTML = '';
+  if (selectedIndex === null || selectedIndex === undefined || !components[selectedIndex]) {
+    container.innerHTML = '<div style="color:#666">Select a component to see properties</div>';
+    return;
+  }
+  const comp = components[selectedIndex];
+  const fields = [
+    {label: 'Type', value: TYPE_LABELS[comp.type] || comp.type, readonly: true},
+    {label: 'X', value: comp.x || 0, key: 'x'},
+    {label: 'Y', value: comp.y || 0, key: 'y'},
+    {label: 'Width', value: comp.width || 40, key: 'width'},
+    {label: 'Height', value: comp.height || 20, key: 'height'},
+  ];
+  fields.forEach(f => {
+    const row = document.createElement('div');
+    row.style.marginBottom = '6px';
+    const label = document.createElement('label');
+    label.textContent = f.label + ':';
+    label.style.display = 'inline-block';
+    label.style.width = '75px';
+    row.appendChild(label);
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.value = f.value;
+    input.style.width = '110px';
+    input.addEventListener('input', () => {
+      comp[f.key] = parseFloat(input.value) || 0;
+      clampComponent(comp);
+      drawCanvas();
+    });
+    if (f.readonly) input.disabled = true;
+    row.appendChild(input);
+    container.appendChild(row);
+  });
+  const delBtn = document.createElement('button');
+  delBtn.textContent = 'Delete selected';
+  delBtn.className = 'btn tiny danger';
+  delBtn.style.marginTop = '6px';
+  delBtn.addEventListener('click', () => {
+    pushUndo();
+    components.splice(selectedIndex, 1);
+    selectedIndex = null;
+    renderProperties();
+    drawCanvas();
+  });
+  container.appendChild(delBtn);
+}
 
-function addComponent(type) {
-  const cid = 'comp-' + Date.now();
-  const x = 100, y = 100;
-  const w = type.includes('sleeper') ? 80 : 40;
-  const h = type.includes('sleeper') ? 60 : 20;
-  undoStack.push({ action: 'add', components: JSON.parse(JSON.stringify(components)) });
-  redoStack = [];
-  components.push({ id: cid, type: type, x, y, width: w, height: h });
+function clampComponent(comp) {
+  const w = comp.width || 40;
+  const h = comp.height || 20;
+  comp.x = Math.max(0, Math.min(CANVAS_W - w, comp.x || 0));
+  comp.y = Math.max(0, Math.min(CANVAS_H - h, comp.y || 0));
+}
+
+function addComponent(type, x, y) {
+  pushUndo();
+  const size = DEFAULT_SIZES[type] || {w: 40, h: 20};
+  const cid = 'comp-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+  components.push({
+    id: cid, type: type,
+    x: x != null ? x : 120, y: y != null ? y : 120,
+    width: size.w, height: size.h,
+    properties: {}
+  });
+  clampComponent(components[components.length - 1]);
   drawCanvas();
 }
 
-function selectComponent(index) {
-  const comp = components[index];
-  document.getElementById('selected-props').innerHTML = '<div><b>Type:</b> ' + comp.type + '</div><div><b>X:</b> <input type="number" id="prop-x" value="' + comp.x + '" onchange="updateProp(\'x\', this.value)"></div><div><b>Y:</b> <input type="number" id="prop-y" value="' + comp.y + '" onchange="updateProp(\'y\', this.value)"></div><div><b>W:</b> <input type="number" id="prop-w" value="' + comp.width + '" onchange="updateProp(\'w\', this.value)"></div><div><b>H:</b> <input type="number" id="prop-h" value="' + comp.height + '" onchange="updateProp(\'h\', this.value)"></div><button class="btn tiny" onclick="updateComponent(' + index + ')">Apply</button>';
+function selectComponentAt(mx, my) {
+  // Hit-test from top (last added) to bottom
+  for (let i = components.length - 1; i >= 0; i--) {
+    const c = components[i];
+    const w = c.width || 40;
+    const h = c.height || 20;
+    if (mx >= c.x && mx < c.x + w && my >= c.y && my < c.y + h) {
+      selectedIndex = i;
+      renderProperties();
+      drawCanvas();
+      return true;
+    }
+  }
+  return false;
 }
 
-function updateProp(key, value) {
-  if (selectedIndex !== undefined) { components[selectedIndex][key] = parseFloat(value) || 0; drawCanvas(); }
+function clearValidation() {
+  document.getElementById('validation-msg').style.display = 'none';
 }
 
-function updateComponent(index) { selectedIndex = index; selectComponent(index); }
-
-function undoRedo(action) {
-  if (action === 'undo' && undoStack.length > 0) { redoStack.push({ action: 'redo', components: JSON.parse(JSON.stringify(components)) }); components = undoStack.pop().components; drawCanvas(); }
-  else if (action === 'redo' && redoStack.length > 0) { undoStack.push({ action: 'undo', components: JSON.parse(JSON.stringify(components)) }); components = redoStack.pop().components; drawCanvas(); }
+function showValidation(msg) {
+  const el = document.getElementById('validation-msg');
+  el.textContent = msg;
+  el.style.display = 'block';
 }
 
 function saveLayout() {
-  fetch('/operator/seat-layout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ components }) }).then(r => r.json()).then(result => { if (result.success) alert('Layout saved!'); else alert('Error: ' + (result.errors || 'Unknown')); });
+  clearValidation();
+  const csrfToken = document.getElementById('csrf-token').value;
+  const busId = {{ bus.id if bus else 0 }};
+  if (!busId) { showValidation('No bus context. Open the designer from a bus.'); return; }
+  const gridOut = {
+    rows: parseInt(document.getElementById('grid-rows').value) || 30,
+    cols: parseInt(document.getElementById('grid-cols').value) || 40,
+    spacing: parseInt(document.getElementById('grid-spacing').value) || 20,
+    aisle_width: parseInt(document.getElementById('grid-aisle').value) || 60,
+    orientation: document.getElementById('grid-orientation').value || 'horizontal',
+  };
+  // Client-side pre-validation (server validates too)
+  for (const comp of components) {
+    const w = comp.width || 40;
+    const h = comp.height || 20;
+    if (comp.x < 0 || comp.y < 0 || comp.x + w > CANVAS_W || comp.y + h > CANVAS_H) {
+      showValidation('Component "' + (TYPE_LABELS[comp.type] || comp.type) + '" is outside the canvas.');
+      return;
+    }
+  }
+  const status = document.getElementById('save-status');
+  status.textContent = 'Saving...';
+  fetch('/operator/seat-layout/' + busId, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRFToken': csrfToken,
+    },
+    body: JSON.stringify({
+      components: components,
+      grid: gridOut,
+      version: '1.0.0',
+      name: 'Layout for ' + ({{ bus.name | tojson if bus else 'bus' }}),
+      description: ''
+    })
+  }).then(async r => {
+    const result = await r.json();
+    if (!r.ok || !result.ok) {
+      const msgs = Array.isArray(result.errors) ? result.errors.join('; ') : (result.message || 'Unknown error');
+      showValidation('Save failed: ' + msgs);
+      status.textContent = '';
+      return;
+    }
+    status.textContent = 'Saved (v' + result.version + ').';
+    setTimeout(() => { status.textContent = ''; }, 2500);
+    undoStack = [];
+    redoStack = [];
+  }).catch(e => {
+    showValidation('Save error: ' + e.message);
+    status.textContent = '';
+  });
 }
 
-window.addEventListener('load', drawCanvas);
+function undoRedo(action) {
+  if (action === 'undo' && undoStack.length > 0) {
+    redoStack.push(JSON.parse(JSON.stringify(components)));
+    components = undoStack.pop();
+    selectedIndex = null;
+    renderProperties();
+    drawCanvas();
+  } else if (action === 'redo' && redoStack.length > 0) {
+    undoStack.push(JSON.parse(JSON.stringify(components)));
+    components = redoStack.pop();
+    selectedIndex = null;
+    renderProperties();
+    drawCanvas();
+  }
+}
+
+function clearCanvas() {
+  if (!confirm('Clear all components from the canvas?')) return;
+  pushUndo();
+  components = [];
+  selectedIndex = null;
+  renderProperties();
+  drawCanvas();
+}
+
+// Palette: click adds a component at canvas center
+document.querySelectorAll('.palette-item').forEach(btn => {
+  btn.addEventListener('click', function() {
+    addComponent(this.dataset.type, 200, 200);
+  });
+});
+
+// Canvas: mousedown starts drag or selects
+canvas.addEventListener('mousedown', e => {
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  if (selectComponentAt(mx, my)) {
+    dragging = {index: selectedIndex, offsetX: mx - (components[selectedIndex].x || 0), offsetY: my - (components[selectedIndex].y || 0)};
+    return;
+  }
+  selectedIndex = null;
+  renderProperties();
+  drawCanvas();
+});
+
+// Window: move dragged component
+window.addEventListener('mousemove', e => {
+  if (!dragging) return;
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  const comp = components[dragging.index];
+  comp.x = mx - dragging.offsetX;
+  comp.y = my - dragging.offsetY;
+  clampComponent(comp);
+  renderProperties();
+  drawCanvas();
+});
+
+window.addEventListener('mouseup', () => { dragging = null; });
+
+// Keyboard: arrow keys move selected component; Delete removes it
+window.addEventListener('keydown', e => {
+  if (selectedIndex === null || selectedIndex === undefined) return;
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    e.preventDefault();
+    const step = e.shiftKey ? 10 : 1;
+    const comp = components[selectedIndex];
+    if (e.key === 'ArrowLeft') comp.x = (comp.x || 0) - step;
+    if (e.key === 'ArrowRight') comp.x = (comp.x || 0) + step;
+    if (e.key === 'ArrowUp') comp.y = (comp.y || 0) - step;
+    if (e.key === 'ArrowDown') comp.y = (comp.y || 0) + step;
+    clampComponent(comp);
+    renderProperties();
+    drawCanvas();
+  }
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    e.preventDefault();
+    pushUndo();
+    components.splice(selectedIndex, 1);
+    selectedIndex = null;
+    renderProperties();
+    drawCanvas();
+  }
+});
+
+drawCanvas();
+renderProperties();
 </script>
 {% endblock %}

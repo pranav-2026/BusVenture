@@ -10,7 +10,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from .extensions import db
 from .models import (User, Bus, BusRoute, Trip, SeatHold, Booking, Payment, Refund, Coupon, CouponUse,
-                     LoyaltyTransaction, Notification, Review, FavouriteRoute, Complaint, TicketVerification, AuditLog, BookedSeat, TripLocation, PassengerProfile, BookingTraveller, TripStop, BookingStopSelection, Driver, Commission, PlatformSetting)
+                     LoyaltyTransaction, Notification, Review, FavouriteRoute, Complaint, TicketVerification, AuditLog, BookedSeat, TripLocation, PassengerProfile, BookingTraveller, TripStop, BookingStopSelection, Driver, GeometryLayout, Commission, PlatformSetting)
 
 main = Blueprint('main', __name__)
 auth = Blueprint('auth', __name__)
@@ -1035,6 +1035,99 @@ def manage_bus():
         else: db.session.add(bus); db.session.commit(); flash('Bus added.', 'success')
         return redirect(url_for('operator.manage_bus'))
     return render_template('operator/buses.html',buses=Bus.query.filter_by(operator_id=current_user.id).all())
+
+
+@operator.route('/seat-layout/<int:bus_id>', methods=['GET', 'POST'])
+@role_required('operator')
+def seat_layout_designer(bus_id):
+    """Design, save and load a versioned bus seat-layout geometry.
+
+    Secured by:
+      - @role_required('operator') -> login + operator role + approved status
+      - bus ownership: bus.operator_id == current_user.id (404 otherwise, no IDOR)
+      - Flask-WTF CSRF on the state-changing POST (client sends X-CSRFToken)
+    """
+    bus = Bus.query.filter_by(id=bus_id, operator_id=current_user.id).first_or_404()
+    ALLOWED_TYPES = {
+        'seat', 'driver', 'steering', 'door', 'window', 'aisle', 'exit',
+        'sleeper', 'washroom', 'stairs',
+    }
+    CANVAS_W, CANVAS_H = 800, 600
+
+    if request.method == 'POST':
+        payload = request.get_json(force=True, silent=True) or {}
+        components = payload.get('components', [])
+        grid = payload.get('grid', {
+            'rows': 30, 'cols': 40, 'spacing': 20, 'aisle_width': 60,
+            'orientation': 'horizontal',
+        })
+        version = str(payload.get('version', '1.0.0'))[:32]
+        name = str(payload.get('name', 'Default Layout'))[:100]
+        description = str(payload.get('description', ''))[:200]
+
+        errors = []
+        if not isinstance(components, list):
+            errors.append('components must be a list')
+        else:
+            seen_ids = set()
+            for idx, comp in enumerate(components):
+                if not isinstance(comp, dict):
+                    errors.append(f'component {idx}: must be an object')
+                    continue
+                cid = comp.get('id')
+                if not cid or not isinstance(cid, str):
+                    errors.append(f'component {idx}: missing id')
+                    continue
+                if cid in seen_ids:
+                    errors.append(f'component {idx}: duplicate id {cid}')
+                    continue
+                seen_ids.add(cid)
+                ctype = comp.get('type')
+                if ctype not in ALLOWED_TYPES:
+                    errors.append(f'component {cid}: invalid type {ctype!r}')
+                try:
+                    x = float(comp.get('x', 0))
+                    y = float(comp.get('y', 0))
+                    w = float(comp.get('width', 40))
+                    h = float(comp.get('height', 20))
+                except (TypeError, ValueError):
+                    errors.append(f'component {cid}: invalid geometry values')
+                    continue
+                if x < 0 or y < 0 or w <= 0 or h <= 0:
+                    errors.append(f'component {cid}: geometry must be positive')
+                    continue
+                if x + w > CANVAS_W or y + h > CANVAS_H:
+                    errors.append(f'component {cid}: exceeds canvas bounds')
+        if errors:
+            return {'ok': False, 'errors': errors}, 400
+
+        # Versioned persistence: deactivate prior active layout, store new one.
+        GeometryLayout.query.filter_by(bus_id=bus.id, is_active=True).update(
+            {GeometryLayout.is_active: False}
+        )
+        layout = GeometryLayout(
+            bus_id=bus.id,
+            version=version,
+            name=name,
+            description=description,
+            data=json.dumps({'components': components, 'grid': grid}),
+            is_active=True,
+        )
+        db.session.add(layout)
+        db.session.commit()
+        return {'ok': True, 'layout_id': layout.id, 'version': layout.version,
+                'message': 'Layout saved.'}
+
+    # GET: load the active layout for this bus (if any).
+    layout = GeometryLayout.query.filter_by(
+        bus_id=bus.id, is_active=True
+    ).order_by(GeometryLayout.updated_at.desc()).first()
+    layout_data = json.loads(layout.data) if layout and layout.data else {
+        'components': [],
+        'grid': {'rows': 30, 'cols': 40, 'spacing': 20, 'aisle_width': 60,
+                 'orientation': 'horizontal'},
+    }
+    return render_template('operator/seat_layout.html', bus=bus, layout=layout_data)
 
 @operator.route('/route',methods=['GET','POST'])
 @role_required('operator')

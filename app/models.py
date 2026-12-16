@@ -313,7 +313,7 @@ class GeometryLayout(db.Model):
     # Soft delete flag - layout locked when trips exist
     is_active = db.Column(db.Boolean, default=True)
     
-    bus = db.relationship('Bus', backref='geometry_layouts', cascade='all, delete-orphan')
+    bus = db.relationship('Bus', backref=db.backref('geometry_layouts', lazy=True, cascade='all, delete-orphan'))
 
 class VehicleDocument(db.Model):
     id = db.Column(db.Integer, primary_key=True)
