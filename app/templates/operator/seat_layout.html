@@ -1,0 +1,112 @@
+{% extends 'base.html' %}{% block content %}<h1>Seat Layout Designer</h1>
+
+<div class="row">
+  <div class="col-md-4">
+    <h4>Component Palette</h4>
+    <div class="palette">
+      <button class="palette-item" data-type="seat">Seat</button>
+      <button class="palette-item" data-type="driver">Driver</button>
+      <button class="palette-item" data-type="steering">Steering</button>
+      <button class="palette-item" data-type="door">Door</button>
+      <button class="palette-item" data-type="window">Window</button>
+      <button class="palette-item" data-type="aisle">Aisle</button>
+      <button class="palette-item" data-type="exit">Emergency Exit</button>
+      <button class="palette-item" data-type="sleeper">Sleeper</button>
+      <button class="palette-item" data-type="washroom">Washroom</button>
+      <button class="palette-item" data-type="stairs">Stairs</button>
+    </div>
+  </div>
+  <div class="col-md-8">
+    <h4>Canvas</h4>
+    <canvas id="layout-canvas" width="800" height="600" style="border:1px solid #ccc; background:#fff;"></canvas>
+    <div id="selected-props" style="margin-top:10px; padding:10px; background:#f5f5f5; min-height:80px;">
+      Select a component to see properties
+    </div>
+  </div>
+</div>
+
+<button class="btn btn-primary" onclick="saveLayout()">Save Layout</button>
+<button class="btn btn-secondary" onclick="undoRedo('undo')">Undo</button>
+<button class="btn btn-secondary" onclick="undoRedo('redo')">Redo</script>
+
+<script>
+const canvas = document.getElementById('layout-canvas');
+const ctx = canvas.getContext('2d');
+const paletteItems = document.querySelectorAll('.palette-item');
+let selectedType = null;
+let components = [];
+let undoStack = [];
+let redoStack = [];
+
+function drawCanvas() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#fafafa';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = '#e0e0e0';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < canvas.width; x += 20) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, canvas.height);
+    ctx.stroke();
+  }
+  for (let y = 0; y < canvas.height; y += 20) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(canvas.width, y);
+    ctx.stroke();
+  }
+  const colors = { seat: '#3498db', driver: '#e74c3c', steering: '#9b59b6', door: '#2ecc71', window: '#f1c40f', aisle: '#95a5a6', exit: '#e67e22', sleeper: '#34495e', washroom: '#e74c3c', stairs: '#9b59b6' };
+  components.forEach(comp => {
+    const type = comp.type;
+    const x = comp.x || 0;
+    const y = comp.y || 0;
+    const w = comp.width || 40;
+    const h = comp.height || 20;
+    ctx.fillStyle = colors[type] || '#999';
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = '#666';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x, y, w, h);
+    ctx.fillStyle = '#000';
+    ctx.font = '11px Arial';
+    ctx.fillText(type || 'component', x + 5, y + 12);
+  });
+}
+
+paletteItems.forEach(btn => { btn.addEventListener('click', function() { selectedType = this.dataset.type; addComponent(selectedType); }); });
+
+function addComponent(type) {
+  const cid = 'comp-' + Date.now();
+  const x = 100, y = 100;
+  const w = type.includes('sleeper') ? 80 : 40;
+  const h = type.includes('sleeper') ? 60 : 20;
+  undoStack.push({ action: 'add', components: JSON.parse(JSON.stringify(components)) });
+  redoStack = [];
+  components.push({ id: cid, type: type, x, y, width: w, height: h });
+  drawCanvas();
+}
+
+function selectComponent(index) {
+  const comp = components[index];
+  document.getElementById('selected-props').innerHTML = '<div><b>Type:</b> ' + comp.type + '</div><div><b>X:</b> <input type="number" id="prop-x" value="' + comp.x + '" onchange="updateProp(\'x\', this.value)"></div><div><b>Y:</b> <input type="number" id="prop-y" value="' + comp.y + '" onchange="updateProp(\'y\', this.value)"></div><div><b>W:</b> <input type="number" id="prop-w" value="' + comp.width + '" onchange="updateProp(\'w\', this.value)"></div><div><b>H:</b> <input type="number" id="prop-h" value="' + comp.height + '" onchange="updateProp(\'h\', this.value)"></div><button class="btn tiny" onclick="updateComponent(' + index + ')">Apply</button>';
+}
+
+function updateProp(key, value) {
+  if (selectedIndex !== undefined) { components[selectedIndex][key] = parseFloat(value) || 0; drawCanvas(); }
+}
+
+function updateComponent(index) { selectedIndex = index; selectComponent(index); }
+
+function undoRedo(action) {
+  if (action === 'undo' && undoStack.length > 0) { redoStack.push({ action: 'redo', components: JSON.parse(JSON.stringify(components)) }); components = undoStack.pop().components; drawCanvas(); }
+  else if (action === 'redo' && redoStack.length > 0) { undoStack.push({ action: 'undo', components: JSON.parse(JSON.stringify(components)) }); components = redoStack.pop().components; drawCanvas(); }
+}
+
+function saveLayout() {
+  fetch('/operator/seat-layout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ components }) }).then(r => r.json()).then(result => { if (result.success) alert('Layout saved!'); else alert('Error: ' + (result.errors || 'Unknown')); });
+}
+
+window.addEventListener('load', drawCanvas);
+</script>
+{% endblock %}
