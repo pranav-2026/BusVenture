@@ -226,4 +226,89 @@ A PR being opened, code being committed, or an agent reporting success does not 
 
 ### Owner authority
 
+<<<<<<< HEAD
 Only the project owner may change roadmap priorities, reorder phases, approve exceptions, merge PRs or authorize releases. A roadmap edit must be proposed explicitly and reviewed as its own change.
+=======
+Only the project owner may change roadmap priorities, reorder phases, approve exceptions, merge PRs or authorize releases. A roadmap edit must be proposed explicitly and reviewed as its own change.
+
+---
+
+# Segment B — BusVenture product completion programme
+
+**Owner-requested sequence:** B1 → B2 → B3 → B4 → B5 → B6. This programme supplements the earlier product roadmap; it does not erase or silently rewrite its historical phases. Work one focused objective at a time. Preserve existing features and use the current repository implementation as the source of truth.
+
+## B1 — Security foundation
+
+**Current delivery:** PR #40, `feature/segment-b-phase1-security-foundation`.
+
+- Scope includes phone-number uniqueness, login/registration abuse controls, disposable-email checks, honeypot protection, generic authentication failures, security event logging, and safer file uploads.
+- Reported latest head: `0ef0d398ca81f09970f936d6dcea0e12e70754b9`.
+- CI test and Kilo review checks were reported successful; all 18 inline review threads were resolved at the time this programme was drafted.
+- Email verification and SMS/phone OTP ownership verification remain explicitly deferred. Unique phone numbers must not be described as verified ownership.
+- **Completion gate:** independent QA of the exact final head, owner review and merge. Any phone-index migration must be reviewed separately, backed up and explicitly approved before execution against production.
+
+## B2 — Advanced visual bus seat-layout designer (next implementation objective)
+
+**Outcome:** Operators can design and preview a bus interior using a visual editor, with a validated geometry model rather than arbitrary CSS-only positioning.
+
+**Scope and acceptance criteria:**
+1. Provide a bus top-view canvas with a right-side component palette and clear selected-component properties.
+2. Support draggable and keyboard-operable placement of seats, driver position, steering wheel, doors, windows, aisle, stairs, sleeper upper/lower berths, washroom and emergency exits. Components must have appropriate orientation, dimensions and labels.
+3. Support bus dimensions, row/column spacing, aisle width, seat spacing and 2+2, 2+1, sleeper and semi-sleeper templates where the geometry is valid.
+4. Use a versioned, persisted layout definition with stable component IDs and normalized geometry. The server must validate dimensions, component types, seat identifiers, overlaps, boundaries, aisle/exit access and capacity; client validation alone is insufficient.
+5. Auto-align and distribute components, prevent invalid overlaps, provide undo/redo, reset, preview and clear validation messages.
+6. Generate stable passenger-facing seat identifiers and ensure the passenger seat map, booking validation, holds and booked-seat records all use the same server-authoritative layout.
+7. Preserve legacy 2+2/2+1 layouts and existing bookings. Do not change a bus layout after trips/bookings exist unless a separately reviewed migration proves existing seat labels and reservations remain unchanged. Default to locking the layout.
+8. Add unit, route, persistence, authorization, geometry/property-based, migration-compatibility and browser interaction tests. Document the layout schema.
+
+**Non-goals:** no rewrite of booking/payment/authentication; no client-trusted seat allocation; no production migration or deployment in the feature PR.
+
+## B3 — Passenger acquisition, referrals, offers and loyalty
+
+**Outcome:** Improve new-user conversion and repeat bookings with transparent, abuse-resistant growth features.
+
+- Audit and reuse existing registration, coupon, welcome-offer and loyalty-point foundations before adding anything. Do not duplicate existing features.
+- Add a referral programme with unique codes, attribution, eligibility, reward states, expiry, limits and anti-self-referral/fraud controls.
+- Improve welcome offers, campaign coupons, student/festival/off-peak promotions and loyalty earning/redemption rules with clear terms and operator/admin controls.
+- Add passenger-facing offer discovery and reward history; ensure pricing and discounts are recalculated and validated server-side at checkout.
+- Add tests for duplicate claims, multiple accounts, coupon stacking, cancellation/refund reversals, race conditions and reward ledger integrity.
+- No paid messaging, CAPTCHA, marketing, analytics or external provider without explicit owner approval. Respect consent and data minimisation.
+
+## B4 — Operator dashboard and intelligent analytics
+
+**Outcome:** Give operators actionable, accurate operational and business insight.
+
+- Audit the existing operator dashboard, Stage 8 fleet/driver/expense tools and Stage 9 admin analytics first; extend existing reports rather than creating duplicates.
+- Add operator-scoped KPIs for bookings, revenue (clearly labelled as demo/simulated where applicable), occupancy, route performance, fleet utilisation, cancellations and upcoming trips.
+- Add date filters, drill-downs and CSV exports with consistent definitions and server-side operator ownership checks.
+- Add useful fleet, bus, driver/staff, trip manifest and maintenance summaries using only data the system actually stores.
+- Any forecasts or recommendations must be labelled estimates; never imply real-time GPS, real settlements or certified accounting where integrations do not exist.
+- Test aggregation accuracy, time zones/date boundaries, empty datasets, operator isolation, large datasets and export correctness.
+
+## B5 — UI/UX scope boundary (page redesign handled separately)
+
+**Owner instruction (2026-12-16):** Do not undertake general UI/UX redesign or page-level visual changes as part of this Segment B programme. Another ChatGPT conversation has a separate task for the other pages.
+
+- Exclude general passenger, operator and admin page redesign, global themes, navigation restyling, homepage redesign and unrelated responsive/layout polish from B2–B6.
+- Do not continue, expand, merge or modify PR #41 as part of this programme. Its UI/UX work belongs to the separate task/chat and must be coordinated there.
+- The only UI/UX work included here is the interface strictly necessary for B2's bus seat-layout customization editor: its canvas, component palette, properties, controls, validation feedback, preview and accessible drag/keyboard interactions.
+- Preserve existing page appearance and behaviour outside that editor. Do not alter unrelated templates, CSS, navigation or shared components.
+- If a shared component change is genuinely unavoidable for the seat-layout editor, keep it minimal, isolated and document the reason in the B2 PR.
+
+## B6 — Final security, performance and production-readiness audit
+
+**Outcome:** Produce evidence-based release readiness, not a claim of perfection.
+
+- Audit authentication, authorization, operator/tenant isolation, IDOR, CSRF, XSS, SQL injection, upload handling, rate limits, secrets, logging and dependency vulnerabilities.
+- Review every schema change and migration, including rollback/backup strategy and data-preservation behaviour.
+- Test concurrency and booking/seat-hold integrity, query performance, pagination, large reports, caching and resource limits appropriate to the actual hosting plan.
+- Run the full automated suite, security regression tests, template/route smoke tests and a documented end-to-end passenger/operator/admin test matrix.
+- Verify environment configuration, health checks, observability, backup/recovery and release/rollback instructions.
+- Separate development/staging verification from production. No production database mutation, secret/configuration change, merge or Render deployment without explicit owner approval.
+
+## Shared delivery gates for B2–B6
+
+Every objective must have a focused branch and PR, explicit acceptance criteria, tests for new and existing behaviour, accurate PASS/FAIL/NOT RUN/BLOCKED reporting, independent Kilo review of the exact latest commit, and a correction/re-review cycle for genuine findings. Preserve the existing Flask/Jinja application and current database/auth integrations unless a separately approved architecture change is required. Do not introduce paid services or unapproved dependencies. The owner alone approves merges and releases.
+
+**Status rule:** A feature is complete only after implementation, independent QA, passing required checks, owner approval and merge. A PR or agent completion report alone is not completion.
+>>>>>>> cc817a7a (docs: limit Segment B UI work to seat-layout editor)
