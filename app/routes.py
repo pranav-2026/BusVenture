@@ -266,9 +266,17 @@ def ensure_seat_map(trip):
     """Create (once) an immutable seat-map snapshot for a trip.
 
     The snapshot locks the valid seat IDs for this trip so that operator layout
-    edits can never invalidate seats already held or booked. Safe to call
-    concurrently: the unique constraint on trip_id deduplicates callers.
+    edits can never invalidate seats already held or booked. Existing BookedSeat
+    and SeatHold records are merged into the snapshot so that a legacy-to-geometry
+    transition never drops a seat that already has a reservation.
+
+    Safe to call concurrently: a savepoint + row lock on the trip, plus the
+    unique constraint on trip_id, deduplicates concurrent creators.
     """
+    # Row-lock the trip so concurrent creators serialize.
+    trip = db.session.execute(
+        db.select(Trip).where(Trip.id == trip.id).with_for_update()
+    ).scalar_one()
     existing = SeatMap.query.filter_by(trip_id=trip.id).first()
     if existing:
         return existing
@@ -284,13 +292,28 @@ def ensure_seat_map(trip):
         seat_data = generate_seat_map_legacy(bus)
         source = 'legacy'
         version = bus.seat_layout or '2+2'
+
+    # Merge existing reservations into the snapshot so a layout change cannot
+    # invalidate seats that are already held or booked on this trip.
+    booked_seats = {x.seat_no for x in BookedSeat.query.filter_by(trip_id=trip.id).all()}
+    active_holds = {x.seat_no for x in SeatHold.query.filter_by(trip_id=trip.id)
+                    .filter(SeatHold.expires_at > datetime.now()).all()}
+    for seat_id in (booked_seats | active_holds):
+        if seat_id not in seat_data:
+            seat_data[seat_id] = {
+                'row': None, 'col': None, 'component_id': None,
+                'type': 'seat', 'x': None, 'y': None, 'width': None, 'height': None,
+                'reserved_before_snapshot': True,
+            }
+
     seat_map = SeatMap(
         trip_id=trip.id, source=source, version=version,
         data=json.dumps(seat_data),
     )
     try:
-        db.session.add(seat_map)
-        db.session.flush()
+        with db.session.begin_nested():
+            db.session.add(seat_map)
+            db.session.flush()
         db.session.commit()
         return seat_map
     except IntegrityError:
@@ -935,9 +958,12 @@ def book(trip_id):
             addon_services = {}
     booked,held,genders=trip_seats(trip)
     return_booked,return_held,return_genders=trip_seats(return_trip) if return_trip else (set(),set(),{})
-    # Build structured seat rows from the trip's valid seat IDs (geometry-aware).
-    # No snapshot is created on GET; layout is locked only on hold/book.
-    seat_rows = build_seat_rows(compute_valid_seats(trip))
+    # Build structured seat rows from the trip's authoritative valid seat IDs.
+    # trip_valid_seats() returns the SeatMap snapshot once one exists (created
+    # on first hold/book), so display always matches booking validation even
+    # after layout changes. Falls back to compute_valid_seats() for trips
+    # without a snapshot yet.
+    seat_rows = build_seat_rows(trip_valid_seats(trip))
     for row in seat_rows:
         for seat in row['seats']:
             seat['booked'] = seat['id'] in booked
@@ -945,7 +971,7 @@ def book(trip_id):
             seat['gender'] = genders.get(seat['id'])
     return_seat_rows = []
     if return_trip:
-        return_seat_rows = build_seat_rows(compute_valid_seats(return_trip))
+        return_seat_rows = build_seat_rows(trip_valid_seats(return_trip))
         for row in return_seat_rows:
             for seat in row['seats']:
                 seat['booked'] = seat['id'] in return_booked
@@ -1277,7 +1303,13 @@ def seat_layout_designer(bus_id):
       - bus ownership: bus.operator_id == current_user.id (404 otherwise, no IDOR)
       - Flask-WTF CSRF on the state-changing POST (client sends X-CSRFToken)
     """
-    bus = Bus.query.filter_by(id=bus_id, operator_id=current_user.id).first_or_404()
+    bus = db.session.execute(
+        db.select(Bus).where(
+            Bus.id == bus_id, Bus.operator_id == current_user.id
+        ).with_for_update()
+    ).scalar_one_or_none()
+    if not bus:
+        abort(404)
     ALLOWED_TYPES = {
         'seat', 'driver', 'steering', 'door', 'window', 'aisle', 'exit',
         'sleeper', 'washroom', 'stairs',
@@ -1405,7 +1437,9 @@ def seat_layout_designer(bus_id):
         # Safety rule: a layout change must not invalidate seats already held or
         # booked on active (future) trips for this bus. SeatMap snapshots lock
         # existing trips, so we proactively reject saves that would remove seats
-        # still referenced by an active trip's snapshot.
+        # still referenced by an active trip's snapshot. For trips without a
+        # snapshot yet, inspect BookedSeat and SeatHold records directly so a
+        # legacy-to-geometry transition never drops a reserved seat.
         new_seat_ids = seat_ids_from_components(components, grid_out)
         if new_seat_ids:
             active_trips = Trip.query.join(Bus).filter(
@@ -1414,14 +1448,19 @@ def seat_layout_designer(bus_id):
                 Trip.departure > datetime.now(),
             ).all()
             for t in active_trips:
+                reserved = set()
                 sm = SeatMap.query.filter_by(trip_id=t.id).first()
-                if not sm:
-                    continue
-                try:
-                    sm_seats = set((json.loads(sm.data or '{}') or {}).keys())
-                except (ValueError, TypeError):
-                    sm_seats = set()
-                removed = sm_seats - new_seat_ids
+                if sm:
+                    try:
+                        reserved = set((json.loads(sm.data or '{}') or {}).keys())
+                    except (ValueError, TypeError):
+                        reserved = set()
+                else:
+                    # Trip has no snapshot yet: inspect live holds/bookings.
+                    reserved |= {x.seat_no for x in BookedSeat.query.filter_by(trip_id=t.id).all()}
+                    reserved |= {x.seat_no for x in SeatHold.query.filter_by(trip_id=t.id)
+                                 .filter(SeatHold.expires_at > datetime.now()).all()}
+                removed = reserved - new_seat_ids
                 if removed:
                     errors.append(
                         'Layout change would remove seats '

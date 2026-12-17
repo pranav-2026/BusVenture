@@ -18,19 +18,26 @@ This document describes the additive schema change introduced by PR #45 (Segment
 
 3. **Immutable snapshot per trip:** A `SeatMap` row is created lazily (first hold or booking for a trip). It snapshots the valid seat IDs at that moment. Subsequent layout edits do not alter existing trips' snapshots.
 
-4. **Layout edit safety:** When an operator saves a new GeometryLayout, the server checks that no seat referenced by an active (future, scheduled) trip's SeatMap would be removed. If seats would be invalidated, the save is rejected with a clear error.
+4. **Existing reservations merged into snapshot:** When `ensure_seat_map()` creates a snapshot for a trip that already has `BookedSeat` or active `SeatHold` records, those seat IDs are merged into the snapshot data (flagged with `reserved_before_snapshot: true`). This ensures a legacy-to-geometry transition never drops a seat that already has a reservation, even if the seat is not in the new geometry layout.
+
+5. **Layout edit safety:** When an operator saves a new GeometryLayout, the server checks that no seat referenced by an active (future, scheduled) trip's SeatMap would be removed. For trips without a SeatMap yet, the server also inspects `BookedSeat` and active `SeatHold` records directly. If seats would be invalidated, the save is rejected with a clear 400 error.
+
+6. **Passenger display uses authoritative snapshot:** The passenger GET `/passenger/book/<trip_id>` page uses `trip_valid_seats(trip)`, which returns the SeatMap snapshot once one exists. This means displayed seats always match booking validation seats, even after layout changes. Return trips follow the same rule.
+
+7. **Concurrency safety:** `ensure_seat_map()` row-locks the trip (`SELECT ... FOR UPDATE`) and uses a savepoint (`begin_nested()`) before inserting, with `IntegrityError` handling to deduplicate concurrent creators. `seat_layout_designer` POST row-locks the bus (`SELECT ... FOR UPDATE`) to serialize concurrent layout saves.
 
 ## Model (app/models.py)
 
 ```python
 class SeatMap(db.Model):
+    """Immutable snapshot of valid seat IDs for a trip, derived from the bus layout."""
     __tablename__ = 'seat_map'
     id = db.Column(db.Integer, primary_key=True)
     trip_id = db.Column(db.Integer, db.ForeignKey('trip.id'), nullable=False,
                         index=True, unique=True)
     source = db.Column(db.String(20), nullable=False, default='legacy')  # 'legacy' or 'geometry'
     version = db.Column(db.String(32), nullable=False, default='2+2')    # seat_layout or geometry version
-    # JSON: {seat_id: {row, col, component_id, type, x, y, width, height}}
+    # JSON: {seat_id: {row, col, component_id, type, x, y, width, height, reserved_before_snapshot?}}
     data = db.Column(db.Text, nullable=False, default='{}')
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     trip = db.relationship('Trip', backref=db.backref('seat_map', uselist=False))
@@ -68,5 +75,11 @@ No `down` migration is required (additive new table). Not run against production
 | C3: Server auth, ownership, CSRF, validation | Implemented (PR #45 earlier) |
 | C4: Versioned, persisted layout; server validates | Implemented (PR #45 earlier) |
 | C5: Undo/redo | Implemented (PR #45 earlier) |
-| C6: Passenger seat map uses geometry seat IDs | **Implemented** (this change — SeatMap + `valid_seats` integration) |
-| C7: Preserve legacy layouts/bookings; lock after trips exist | **Implemented** (immutable SeatMap snapshot + `edit_bus` lock) |
+| C6: Passenger seat map uses geometry seat IDs | **Implemented** (SeatMap + `valid_seats` integration) |
+| C7: Preserve legacy layouts/bookings; lock after trips exist | **Implemented** (immutable SeatMap snapshot + reservation merge + layout safety gate) |
+
+## Known limitations
+
+- Browser-level (end-to-end) tests are not run: no browser testing packages (selenium/playwright/pytest-playwright) are installed in the sandbox. See `tests/BROWSER_TEST_LIMITATION.md`.
+- Concurrency tests use file-based SQLite shared across threads; true PostgreSQL concurrency testing requires a PostgreSQL instance.
+- Migration is not executed against production; production migration remains an owner-only decision.

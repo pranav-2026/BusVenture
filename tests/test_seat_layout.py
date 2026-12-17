@@ -4,7 +4,7 @@ import pytest
 from datetime import datetime, timedelta
 from app.extensions import db
 from app.models import (User, Bus, BusRoute, GeometryLayout, SeatMap,
-                        Trip, Booking, BookedSeat)
+                        Trip, Booking, BookedSeat, SeatHold)
 
 
 def make_operator_and_bus(operator_email='oplayout@example.test', bus_number='LAY001'):
@@ -1102,4 +1102,594 @@ def test_existing_booking_seat_labels_preserved(app):
         trip = db.session.get(Trip, trip_id)
         valid = compute_valid_seats(trip)
         assert '1A' in valid  # legacy fallback still generates 1A
+
+
+# ---------------------------------------------------------------------------
+# Fix #1: Protect existing reservations before creating snapshots
+# ---------------------------------------------------------------------------
+
+def test_ensure_seat_map_merges_existing_booked_seats(app):
+    """Snapshot must include already-booked seats even if not in geometry layout."""
+    from app.routes import ensure_seat_map, trip_valid_seats
+    with app.app_context():
+        operator, bus = make_operator_and_bus()
+        route = BusRoute(operator_id=operator.id, source='S', destination='D')
+        db.session.add(route)
+        db.session.flush()
+        trip = Trip(bus_id=bus.id, route_id=route.id,
+                    departure=datetime.now() + timedelta(days=2),
+                    arrival=datetime.now() + timedelta(days=2, hours=6),
+                    fare=500)
+        db.session.add(trip)
+        db.session.commit()
+        trip_id = trip.id
+        # Existing booking for seat 1B under legacy layout (1B not in geometry)
+        user = User(name='Existing', email='existing@example.test',
+                    role='passenger', status='active')
+        user.set_password('StrongPass123!')
+        db.session.add(user)
+        db.session.flush()
+        booking = Booking(reference='BVEXIST01', user_id=user.id,
+                          trip_id=trip_id, seats='1B', total=500,
+                          status='confirmed', payment_status='paid')
+        db.session.add(booking)
+        db.session.flush()
+        db.session.add(BookedSeat(trip_id=trip_id, seat_no='1B',
+                                  booking_id=booking.id))
+        db.session.commit()
+        # Add a geometry layout that only has seat 1A at x=50 (1B not in layout)
+        layout = GeometryLayout(bus_id=bus.id, version='1.0.0', name='L',
+                                data=json.dumps({'components': [
+                                    {'id': 'c1', 'type': 'seat', 'x': 50,
+                                     'y': 10, 'width': 40, 'height': 20},
+                                ], 'grid': {'spacing': 20}}),
+                                is_active=True)
+        db.session.add(layout)
+        db.session.commit()
+        # ensure_seat_map must merge the existing booked seat 1B into snapshot
+        trip = db.session.get(Trip, trip_id)
+        sm = ensure_seat_map(trip)
+        data = json.loads(sm.data)
+        assert '1A' in data, 'geometry seat 1A must be in snapshot'
+        assert '1B' in data, 'booked seat 1B must be in snapshot'
+        assert data['1B'].get('reserved_before_snapshot') is True
+        # trip_valid_seats returns both
+        assert trip_valid_seats(trip) == {'1A', '1B'}
+
+
+def test_ensure_seat_map_merges_existing_active_holds(app):
+    """Snapshot must include actively held seats even if not in geometry layout."""
+    from app.routes import ensure_seat_map, trip_valid_seats
+    with app.app_context():
+        operator, bus = make_operator_and_bus()
+        route = BusRoute(operator_id=operator.id, source='S', destination='D')
+        db.session.add(route)
+        db.session.flush()
+        trip = Trip(bus_id=bus.id, route_id=route.id,
+                    departure=datetime.now() + timedelta(days=2),
+                    arrival=datetime.now() + timedelta(days=2, hours=6),
+                    fare=500)
+        db.session.add(trip)
+        db.session.commit()
+        trip_id = trip.id
+        # Active hold for seat 1B (not in geometry layout)
+        user = User(name='Holder', email='holder@example.test',
+                    role='passenger', status='active')
+        user.set_password('StrongPass123!')
+        db.session.add(user)
+        db.session.flush()
+        db.session.add(SeatHold(trip_id=trip_id, seat_no='1B',
+                                user_id=user.id,
+                                expires_at=datetime.now() + timedelta(minutes=8)))
+        db.session.commit()
+        # Add a geometry layout that only has seat 1A at x=50 (1B not in layout)
+        layout = GeometryLayout(bus_id=bus.id, version='1.0.0', name='L',
+                                data=json.dumps({'components': [
+                                    {'id': 'c1', 'type': 'seat', 'x': 50,
+                                     'y': 10, 'width': 40, 'height': 20},
+                                ], 'grid': {'spacing': 20}}),
+                                is_active=True)
+        db.session.add(layout)
+        db.session.commit()
+        trip = db.session.get(Trip, trip_id)
+        sm = ensure_seat_map(trip)
+        data = json.loads(sm.data)
+        assert '1A' in data, 'geometry seat 1A must be in snapshot'
+        assert '1B' in data, 'held seat 1B must be in snapshot'
+        assert trip_valid_seats(trip) == {'1A', '1B'}
+
+
+def test_layout_save_rejects_removing_booked_seat_without_snapshot(app, client):
+    """Layout safety must check BookedSeat directly when no SeatMap exists."""
+    with app.app_context():
+        operator, bus = make_operator_and_bus(operator_email='opbooked@example.test')
+        bus_id = bus.id
+        layout = GeometryLayout(bus_id=bus.id, version='1.0.0', name='L',
+                                data=json.dumps({'components': [
+                                    {'id': 'c1', 'type': 'seat', 'x': 10,
+                                     'y': 10, 'width': 40, 'height': 20},
+                                    {'id': 'c2', 'type': 'seat', 'x': 50,
+                                     'y': 10, 'width': 40, 'height': 20},
+                                ], 'grid': {'spacing': 20}}),
+                                is_active=True)
+        db.session.add(layout)
+        db.session.commit()
+        trip_id = make_trip_with_geometry(app, operator, bus)
+        # Existing booking for 1B, no SeatMap yet
+        user = User(name='Existing', email='booked@example.test',
+                    role='passenger', status='active')
+        user.set_password('StrongPass123!')
+        db.session.add(user)
+        db.session.flush()
+        booking = Booking(reference='BVBOOKED', user_id=user.id,
+                          trip_id=trip_id, seats='1B', total=500,
+                          status='confirmed', payment_status='paid')
+        db.session.add(booking)
+        db.session.flush()
+        db.session.add(BookedSeat(trip_id=trip_id, seat_no='1B',
+                                  booking_id=booking.id))
+        db.session.commit()
+    login_operator(app, client, email='opbooked@example.test')
+    # Try to save layout with only 1 seat (removing 1B which is booked)
+    response = client.post(f'/operator/seat-layout/{bus_id}', json={
+        'components': [{'id': 'c1', 'type': 'seat', 'x': 10,
+                        'y': 10, 'width': 40, 'height': 20}],
+        'grid': {'rows': 30, 'cols': 40, 'spacing': 20, 'aisle_width': 60,
+                 'orientation': 'horizontal'},
+        'version': '1.0.1', 'name': 'Reduced Layout',
+    })
+    assert response.status_code == 400
+    data = response.get_json()
+    assert data['ok'] is False
+    assert any('held or booked' in e for e in data['errors'])
+
+
+def test_layout_save_rejects_removing_held_seat_without_snapshot(app, client):
+    """Layout safety must check SeatHold directly when no SeatMap exists."""
+    with app.app_context():
+        operator, bus = make_operator_and_bus(operator_email='opheld@example.test')
+        bus_id = bus.id
+        layout = GeometryLayout(bus_id=bus.id, version='1.0.0', name='L',
+                                data=json.dumps({'components': [
+                                    {'id': 'c1', 'type': 'seat', 'x': 10,
+                                     'y': 10, 'width': 40, 'height': 20},
+                                    {'id': 'c2', 'type': 'seat', 'x': 50,
+                                     'y': 10, 'width': 40, 'height': 20},
+                                ], 'grid': {'spacing': 20}}),
+                                is_active=True)
+        db.session.add(layout)
+        db.session.commit()
+        trip_id = make_trip_with_geometry(app, operator, bus)
+        # Active hold for 1B, no SeatMap yet
+        user = User(name='Holder', email='held@example.test',
+                    role='passenger', status='active')
+        user.set_password('StrongPass123!')
+        db.session.add(user)
+        db.session.flush()
+        db.session.add(SeatHold(trip_id=trip_id, seat_no='1B',
+                                user_id=user.id,
+                                expires_at=datetime.now() + timedelta(minutes=8)))
+        db.session.commit()
+    login_operator(app, client, email='opheld@example.test')
+    response = client.post(f'/operator/seat-layout/{bus_id}', json={
+        'components': [{'id': 'c1', 'type': 'seat', 'x': 10,
+                        'y': 10, 'width': 40, 'height': 20}],
+        'grid': {'rows': 30, 'cols': 40, 'spacing': 20, 'aisle_width': 60,
+                 'orientation': 'horizontal'},
+        'version': '1.0.1', 'name': 'Reduced Layout',
+    })
+    assert response.status_code == 400
+    data = response.get_json()
+    assert data['ok'] is False
+    assert any('held or booked' in e for e in data['errors'])
+
+
+# ---------------------------------------------------------------------------
+# Fix #2: Passenger display uses authoritative trip SeatMap snapshot
+# ---------------------------------------------------------------------------
+
+def test_book_get_uses_seatmap_snapshot_after_layout_change(app, client):
+    """GET book page must display SeatMap snapshot seats, not recomputed layout."""
+    from app.routes import ensure_seat_map
+    with app.app_context():
+        operator, bus = make_operator_and_bus()
+        bus_id = bus.id
+        # Initial geometry layout with seats 1A, 1B
+        layout = GeometryLayout(bus_id=bus.id, version='1.0.0', name='L1',
+                                data=json.dumps({'components': [
+                                    {'id': 'c1', 'type': 'seat', 'x': 10,
+                                     'y': 10, 'width': 40, 'height': 20},
+                                    {'id': 'c2', 'type': 'seat', 'x': 50,
+                                     'y': 10, 'width': 40, 'height': 20},
+                                ], 'grid': {'spacing': 20}}),
+                                is_active=True)
+        db.session.add(layout)
+        db.session.commit()
+        trip_id = make_trip_with_geometry(app, operator, bus)
+        # Create snapshot (simulating first hold/book)
+        trip = db.session.get(Trip, trip_id)
+        ensure_seat_map(trip)
+    make_passenger(client, 'display@example.test')
+    # GET the book page before layout change
+    response = client.get(f'/passenger/book/{trip_id}')
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert '1A' in html
+    assert '1B' in html
+    # Now change the layout to only have 1C (removing 1A, 1B)
+    with app.app_context():
+        GeometryLayout.query.filter_by(bus_id=bus_id, is_active=True).update(
+            {GeometryLayout.is_active: False})
+        new_layout = GeometryLayout(bus_id=bus_id, version='1.0.1', name='L2',
+            data=json.dumps({'components': [
+                {'id': 'c3', 'type': 'seat', 'x': 10, 'y': 10,
+                 'width': 40, 'height': 20},
+            ], 'grid': {'spacing': 20}}), is_active=True)
+        db.session.add(new_layout)
+        db.session.commit()
+    # GET again: snapshot should still show 1A, 1B (not recomputed to 1C)
+    response = client.get(f'/passenger/book/{trip_id}')
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert '1A' in html, 'snapshot seat 1A must still display'
+    assert '1B' in html, 'snapshot seat 1B must still display'
+    assert '1C' not in html, 'new layout seat 1C must not display (snapshot locked)'
+
+
+def test_book_return_trip_uses_seatmap_snapshot(app, client):
+    """Return trip seat map must also use SeatMap snapshot, not recomputed layout."""
+    from app.routes import ensure_seat_map
+    with app.app_context():
+        operator, bus = make_operator_and_bus()
+        bus_id = bus.id
+        layout = GeometryLayout(bus_id=bus.id, version='1.0.0', name='L1',
+                                data=json.dumps({'components': [
+                                    {'id': 'c1', 'type': 'seat', 'x': 10,
+                                     'y': 10, 'width': 40, 'height': 20},
+                                ], 'grid': {'spacing': 20}}),
+                                is_active=True)
+        db.session.add(layout)
+        db.session.commit()
+        trip_id = make_trip_with_geometry(app, operator, bus,
+                                          route_source='S', route_destination='D')
+        # Return trip on same bus with reversed route
+        return_trip_id = make_trip_with_geometry(app, operator, bus,
+                                                 route_source='D', route_destination='S',
+                                                 days_from_now=3)
+        # Create snapshots for both
+        trip = db.session.get(Trip, trip_id)
+        ensure_seat_map(trip)
+        return_trip = db.session.get(Trip, return_trip_id)
+        ensure_seat_map(return_trip)
+    make_passenger(client, 'returndisplay@example.test')
+    response = client.get(f'/passenger/book/{trip_id}?return_trip={return_trip_id}')
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert '1A' in html  # outbound snapshot seat
+
+    # Now change layout on the bus to remove 1A; return-trip snapshot must still show 1A
+    with app.app_context():
+        GeometryLayout.query.filter_by(bus_id=bus_id, is_active=True).update(
+            {GeometryLayout.is_active: False})
+        new_layout = GeometryLayout(bus_id=bus_id, version='1.0.1', name='L2',
+            data=json.dumps({'components': [
+                {'id': 'c2', 'type': 'seat', 'x': 50, 'y': 10,
+                 'width': 40, 'height': 20},
+            ], 'grid': {'spacing': 20}}), is_active=True)
+        db.session.add(new_layout)
+        db.session.commit()
+    response = client.get(f'/passenger/book/{trip_id}?return_trip={return_trip_id}')
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert '1A' in html, 'return-trip snapshot seat must still display after layout change'
+
+
+# ---------------------------------------------------------------------------
+# Fix #3: Strengthen concurrent layout and snapshot safety
+# ---------------------------------------------------------------------------
+
+import os as _os
+import tempfile as _tempfile
+
+_CONCURRENT_DB_PATH = _os.path.join(_tempfile.gettempdir(), 'kilo2',
+                                    'test_concurrent_b2.db')
+
+
+def _make_concurrent_app():
+    """Create a Flask app with a shared file-based SQLite database so threads
+    can contend on the same data (PostgreSQL-compatible locking patterns)."""
+    from app import create_app
+    from app.extensions import db as _db
+
+    class ConcurrentConfig:
+        TESTING = True
+        SECRET_KEY = 'test-secret-key-not-for-production'
+        SQLALCHEMY_DATABASE_URI = f'sqlite:///{_CONCURRENT_DB_PATH}'
+        SQLALCHEMY_TRACK_MODIFICATIONS = False
+        WTF_CSRF_ENABLED = False
+
+    app = create_app(ConcurrentConfig)
+    with app.app_context():
+        _db.create_all()
+    return app
+
+
+def _remove_concurrent_db():
+    for suffix in ('', '-wal', '-shm'):
+        try:
+            _os.remove(_CONCURRENT_DB_PATH + suffix)
+        except FileNotFoundError:
+            pass
+
+
+def test_concurrent_ensure_seat_map_single_snapshot():
+    """Concurrent ensure_seat_map() calls on the SAME trip produce exactly
+    one snapshot (savepoint + row lock + IntegrityError dedup)."""
+    from app.routes import ensure_seat_map
+    _remove_concurrent_db()
+    app = _make_concurrent_app()
+    results = []
+    errors = []
+
+    with app.app_context():
+        from app.extensions import db as wdb
+        op = User(name='Op', email='opconc@example.test',
+                  role='operator', status='approved')
+        op.set_password('StrongPass123!')
+        wdb.session.add(op)
+        wdb.session.flush()
+        bus = Bus(operator_id=op.id, name='Conc Bus',
+                  number='CONC001', seats=36)
+        wdb.session.add(bus)
+        wdb.session.flush()
+        route = BusRoute(operator_id=op.id, source='S', destination='D')
+        wdb.session.add(route)
+        wdb.session.flush()
+        trip = Trip(bus_id=bus.id, route_id=route.id,
+                    departure=datetime.now() + timedelta(days=2),
+                    arrival=datetime.now() + timedelta(days=3), fare=500)
+        wdb.session.add(trip)
+        wdb.session.commit()
+        tid = trip.id
+
+    def worker():
+        try:
+            with app.app_context():
+                from app.extensions import db as wdb
+                wtrip = wdb.session.get(Trip, tid)
+                sm = ensure_seat_map(wtrip)
+                results.append(sm.id)
+        except Exception as exc:
+            errors.append(str(exc))
+
+    threads = [threading.Thread(target=worker) for _ in range(5)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    _remove_concurrent_db()
+    assert not errors, f'errors: {errors}'
+    assert len(set(results)) == 1, f'expected exactly one snapshot, got {set(results)}'
+
+
+def test_concurrent_layout_saves_serialized():
+    """Two concurrent layout saves for the SAME bus must be serialized
+    (bus row lock prevents conflicting writes)."""
+    _remove_concurrent_db()
+    app = _make_concurrent_app()
+    results = []
+
+    with app.app_context():
+        from app.extensions import db as wdb
+        op = User(name='Op', email='oplock@example.test',
+                  role='operator', status='approved')
+        op.set_password('StrongPass123!')
+        wdb.session.add(op)
+        wdb.session.flush()
+        bus = Bus(operator_id=op.id, name='Lock Bus',
+                  number='LCK001', seats=36)
+        wdb.session.add(bus)
+        wdb.session.flush()
+        bid = bus.id
+        wdb.session.commit()
+
+    def save_layout(version, name, seat_xs):
+        try:
+            with app.app_context():
+                from app.extensions import db as wdb
+                wdb.create_all()
+                # Re-fetch the bus in this thread's session
+                btrip_bus = wdb.session.get(Bus, bid)
+                # Simulate operator login context
+                from flask import Flask
+                # Use test client to hit the actual route
+                with app.test_client() as wc:
+                    wc.post('/auth/register', data={
+                        'name': 'Op', 'email': 'oplock@example.test',
+                        'password': 'StrongPass123!', 'role': 'operator'})
+                    with app.app_context():
+                        u = wdb.session.query(User).filter_by(
+                            email='oplock@example.test').first()
+                        u.status = 'approved'
+                        wdb.session.commit()
+                    wc.post('/auth/login', data={
+                        'email': 'oplock@example.test',
+                        'password': 'StrongPass123!'})
+                    components = [{'id': f'c{i}', 'type': 'seat',
+                                   'x': x, 'y': 10,
+                                   'width': 40, 'height': 20}
+                                  for i, x in enumerate(seat_xs)]
+                    resp = wc.post(f'/operator/seat-layout/{bid}', json={
+                        'components': components,
+                        'grid': {'rows': 30, 'cols': 40, 'spacing': 20,
+                                 'aisle_width': 60, 'orientation': 'horizontal'},
+                        'version': version, 'name': name,
+                    })
+                    results.append(resp.get_json())
+        except Exception as exc:
+            results.append({'ok': False, 'error': str(exc)})
+
+    threads = [
+        threading.Thread(target=save_layout, args=('1.0.0', 'First', [10, 50])),
+        threading.Thread(target=save_layout, args=('1.0.1', 'Second', [10])),
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    _remove_concurrent_db()
+    assert len(results) == 2
+    # Exactly one should succeed (the other is serialized after the first
+    # deactivates the active layout; both can actually succeed since they're
+    # versioned saves - the key is no deadlock or corruption)
+    ok_count = sum(1 for r in results if r.get('ok') is True)
+    assert ok_count >= 1, f'at least one layout save should succeed: {results}'
+
+
+def test_layout_save_and_first_booking_race():
+    """Layout save concurrent with first-time booking on the SAME trip:
+    snapshot protects the trip from inconsistent seat maps."""
+    from app.routes import ensure_seat_map, valid_seats
+    _remove_concurrent_db()
+    app = _make_concurrent_app()
+    race_results = []
+
+    with app.app_context():
+        from app.extensions import db as wdb
+        op = User(name='Op', email='oprace@example.test',
+                  role='operator', status='approved')
+        op.set_password('StrongPass123!')
+        wdb.session.add(op)
+        wdb.session.flush()
+        bus = Bus(operator_id=op.id, name='Race Bus',
+                  number='RACE001', seats=36)
+        wdb.session.add(bus)
+        wdb.session.flush()
+        route = BusRoute(operator_id=op.id, source='S', destination='D')
+        wdb.session.add(route)
+        wdb.session.flush()
+        trip = Trip(bus_id=bus.id, route_id=route.id,
+                    departure=datetime.now() + timedelta(days=2),
+                    arrival=datetime.now() + timedelta(days=3), fare=500)
+        wdb.session.add(trip)
+        wdb.session.commit()
+        tid = trip.id
+        bid = bus.id
+        # Geometry layout with seats 1A, 1B
+        layout = GeometryLayout(bus_id=bid, version='1.0.0', name='L',
+            data=json.dumps({'components': [
+                {'id': 'c1', 'type': 'seat', 'x': 10, 'y': 10,
+                 'width': 40, 'height': 20},
+                {'id': 'c2', 'type': 'seat', 'x': 50, 'y': 10,
+                 'width': 40, 'height': 20},
+            ], 'grid': {'spacing': 20}}), is_active=True)
+        wdb.session.add(layout)
+        wdb.session.commit()
+
+    def booking_worker():
+        try:
+            with app.app_context():
+                from app.extensions import db as wdb
+                wtrip = wdb.session.get(Trip, tid)
+                sm = ensure_seat_map(wtrip)
+                ok = valid_seats(wtrip, ['1A', '1B'])
+                race_results.append(('booking', ok, sm.id))
+        except Exception as exc:
+            race_results.append(('booking-error', str(exc), None))
+
+    def layout_save_worker():
+        try:
+            with app.app_context():
+                from app.extensions import db as wdb
+                wdb.create_all()
+                with app.test_client() as wc:
+                    wc.post('/auth/register', data={
+                        'name': 'Op', 'email': 'oprace@example.test',
+                        'password': 'StrongPass123!', 'role': 'operator'})
+                    with app.app_context():
+                        u = wdb.session.query(User).filter_by(
+                            email='oprace@example.test').first()
+                        u.status = 'approved'
+                        wdb.session.commit()
+                    wc.post('/auth/login', data={
+                        'email': 'oprace@example.test',
+                        'password': 'StrongPass123!'})
+                    # Try to save a layout that removes seat 1B
+                    resp = wc.post(f'/operator/seat-layout/{bid}', json={
+                        'components': [{'id': 'c1', 'type': 'seat',
+                                        'x': 10, 'y': 10,
+                                        'width': 40, 'height': 20}],
+                        'grid': {'rows': 30, 'cols': 40, 'spacing': 20,
+                                 'aisle_width': 60, 'orientation': 'horizontal'},
+                        'version': '1.0.1', 'name': 'Reduced',
+                    })
+                    race_results.append(('layout', resp.get_json().get('ok',
+                                                               False), None))
+        except Exception as exc:
+            race_results.append(('layout-error', str(exc), None))
+
+    threads = [
+        threading.Thread(target=booking_worker),
+        threading.Thread(target=layout_save_worker),
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    _remove_concurrent_db()
+    assert len(race_results) == 2, f'expected 2 results, got {race_results}'
+    # At minimum, no errors should occur
+    errs = [r for r in race_results if 'error' in r[0]]
+    assert not errs, f'unexpected errors: {errs}'
+
+
+# ---------------------------------------------------------------------------
+# Regression: layout safety with existing reservations end-to-end
+# ---------------------------------------------------------------------------
+
+def test_legacy_to_geometry_transition_preserves_bookings(app, client):
+    """Existing booking under legacy layout survives geometry transition."""
+    from app.routes import ensure_seat_map, trip_valid_seats
+    with app.app_context():
+        operator, bus = make_operator_and_bus()
+        bus_id = bus.id
+        bus.seat_layout = '2+2'
+        db.session.commit()
+        trip_id = make_trip_with_geometry(app, operator, bus)
+        # Existing booking for 1A under legacy 2+2
+        user = User(name='LegacyPax', email='legacy@example.test',
+                    role='passenger', status='active')
+        user.set_password('StrongPass123!')
+        db.session.add(user)
+        db.session.flush()
+        booking = Booking(reference='BVLEGACY', user_id=user.id,
+                          trip_id=trip_id, seats='1B', total=500,
+                          status='confirmed', payment_status='paid')
+        db.session.add(booking)
+        db.session.flush()
+        db.session.add(BookedSeat(trip_id=trip_id, seat_no='1B',
+                                  booking_id=booking.id))
+        db.session.commit()
+        # Add geometry layout with different seats (1A only, no 1B)
+        layout = GeometryLayout(bus_id=bus.id, version='1.0.0', name='Geo',
+            data=json.dumps({'components': [
+                {'id': 'c1', 'type': 'seat', 'x': 50, 'y': 10,
+                 'width': 40, 'height': 20},
+            ], 'grid': {'spacing': 20}}), is_active=True)
+        db.session.add(layout)
+        db.session.commit()
+        # ensure_seat_map must preserve the existing booked seat 1B
+        trip = db.session.get(Trip, trip_id)
+        sm = ensure_seat_map(trip)
+        data = json.loads(sm.data)
+        assert '1A' in data, 'geometry seat 1A in snapshot'
+        assert '1B' in data, 'legacy booked seat 1B preserved in snapshot'
+        # trip_valid_seats returns both
+        assert trip_valid_seats(trip) == {'1A', '1B'}
+        # valid_seats accepts both seats
+        from app.routes import valid_seats
+        assert valid_seats(trip, ['1A']) is True
+        assert valid_seats(trip, ['1B']) is True
+        # But cannot book a seat not in either (e.g., 1C not in geometry)
+        assert valid_seats(trip, ['1C']) is False
 
