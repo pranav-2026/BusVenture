@@ -31,14 +31,35 @@
 <section class="notice"><strong>Demo environment:</strong> Payments are simulated. Do not enter real banking or card details. Live GPS and messaging services are not connected.</section>
 {% endblock %}
 {% block scripts %}<script>
-(()=>{const form=document.getElementById('home-search');if(!form)return;const from=form.elements.from,to=form.elements.to;document.getElementById('swap-route').addEventListener('click',()=>{const v=from.value;from.value=to.value;to.value=v;});const key='bv_recent_routes_v1';let saved=[];try{saved=JSON.parse(localStorage.getItem(key)||'[]')}catch(e){};const wrap=document.getElementById('recent-searches'),list=document.getElementById('recent-route-list');if(saved.length){wrap.hidden=false;saved.slice(0,4).forEach(r=>{const b=document.createElement('button');b.type='button';b.className='recent-route';b.textContent=r.from+' → '+r.to;b.addEventListener('click',()=>{from.value=r.from;to.value=r.to;form.requestSubmit();});list.appendChild(b);});}form.addEventListener('submit',()=>{const a=from.value.trim(),b=to.value.trim();if(!a||!b)return;const next=[{from:a,to:b},...saved.filter(x=>x.from!==a||x.to!==b)].slice(0,5);try{localStorage.setItem(key,JSON.stringify(next));}catch(e){}});})();
+(()=>{
+  const form=document.getElementById('home-search');
+  if(!form)return;
+  const from=form.elements.from,to=form.elements.to;
   const submitBtn=document.getElementById('search-submit');
+  document.getElementById('swap-route').addEventListener('click',()=>{
+    const v=from.value;from.value=to.value;to.value=v;
+  });
+  const key='bv_recent_routes_v1';let saved=[];
+  try{saved=JSON.parse(localStorage.getItem(key)||'[]')}catch(e){}
+  const wrap=document.getElementById('recent-searches'),list=document.getElementById('recent-route-list');
+  if(saved.length){
+    wrap.hidden=false;
+    saved.slice(0,4).forEach(r=>{
+      const b=document.createElement('button');
+      b.type='button';b.className='recent-route';
+      b.textContent=r.from+' \u2192 '+r.to;
+      b.addEventListener('click',()=>{from.value=r.from;to.value=r.to;form.requestSubmit();});
+      list.appendChild(b);
+    });
+  }
   form.addEventListener('submit',()=>{
-    const fromVal=from.value.trim(),toVal=to.value.trim();
-    if(!fromVal||!toVal)return;
+    const a=from.value.trim(),b=to.value.trim();
+    if(!a||!b)return;
+    const next=[{from:a,to:b},...saved.filter(x=>x.from!==a||x.to!==b)].slice(0,5);
+    try{localStorage.setItem(key,JSON.stringify(next));}catch(e){}
     form.classList.add('search-loading');
     submitBtn.setAttribute('aria-busy','true');
-    submitBtn.setAttribute('aria-label','Searching buses…');
+    submitBtn.setAttribute('aria-label','Searching buses\u2026');
   });
-});
+})();
 </script>{% endblock %}
