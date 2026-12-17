@@ -270,17 +270,21 @@ def ensure_seat_map(trip):
     and SeatHold records are merged into the snapshot so that a legacy-to-geometry
     transition never drops a seat that already has a reservation.
 
-    Safe to call concurrently: a savepoint + row lock on the trip, plus the
-    unique constraint on trip_id, deduplicates concurrent creators.
+    Safe to call concurrently: locks the Bus row (same lock used by
+    seat_layout_designer) so layout saves and snapshot creation are serialized.
+    Consistent lock order: Bus row only. The unique constraint on trip_id
+    deduplicates concurrent creators.
     """
-    # Row-lock the trip so concurrent creators serialize.
-    trip = db.session.execute(
-        db.select(Trip).where(Trip.id == trip.id).with_for_update()
+    # Lock the Bus row -- the same lock seat_layout_designer acquires -- so that
+    # layout saves and snapshot creation are strictly serialized. Reading the
+    # active layout while holding the Bus lock guarantees the snapshot is based
+    # on the layout that will not change underneath it.
+    bus = db.session.execute(
+        db.select(Bus).where(Bus.id == trip.bus_id).with_for_update()
     ).scalar_one()
     existing = SeatMap.query.filter_by(trip_id=trip.id).first()
     if existing:
         return existing
-    bus = trip.bus
     layout = GeometryLayout.query.filter_by(
         bus_id=bus.id, is_active=True
     ).order_by(GeometryLayout.updated_at.desc()).first()
@@ -314,11 +318,12 @@ def ensure_seat_map(trip):
         with db.session.begin_nested():
             db.session.add(seat_map)
             db.session.flush()
-        db.session.commit()
+        # Do NOT commit here: caller (hold_seats/book) owns transaction
+        # boundaries. Committing here would persist unrelated pending changes.
         return seat_map
     except IntegrityError:
-        # Another request created the snapshot concurrently; use it.
-        db.session.rollback()
+        # Another request created the snapshot concurrently; the savepoint was
+        # already rolled back by the context manager. Use the existing snapshot.
         return SeatMap.query.filter_by(trip_id=trip.id).first()
 
 

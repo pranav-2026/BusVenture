@@ -1424,8 +1424,10 @@ def _remove_concurrent_db():
 
 def test_concurrent_ensure_seat_map_single_snapshot():
     """Concurrent ensure_seat_map() calls on the SAME trip produce exactly
-    one snapshot (savepoint + row lock + IntegrityError dedup)."""
+    one snapshot (savepoint + Bus row lock + IntegrityError dedup).
+    Snapshot content must match the active geometry layout."""
     from app.routes import ensure_seat_map
+    from app.models import SeatMap as SM
     _remove_concurrent_db()
     app = _make_concurrent_app()
     results = []
@@ -1451,6 +1453,17 @@ def test_concurrent_ensure_seat_map_single_snapshot():
         wdb.session.add(trip)
         wdb.session.commit()
         tid = trip.id
+        bid = bus.id
+        # Geometry layout with seats 1A, 1B
+        layout = GeometryLayout(bus_id=bid, version='1.0.0', name='L',
+            data=json.dumps({'components': [
+                {'id': 'c1', 'type': 'seat', 'x': 10, 'y': 10,
+                 'width': 40, 'height': 20},
+                {'id': 'c2', 'type': 'seat', 'x': 50, 'y': 10,
+                 'width': 40, 'height': 20},
+            ], 'grid': {'spacing': 20}}), is_active=True)
+        wdb.session.add(layout)
+        wdb.session.commit()
 
     def worker():
         try:
@@ -1470,11 +1483,24 @@ def test_concurrent_ensure_seat_map_single_snapshot():
     _remove_concurrent_db()
     assert not errors, f'errors: {errors}'
     assert len(set(results)) == 1, f'expected exactly one snapshot, got {set(results)}'
+    # Snapshot content must match the geometry layout (1A, 1B)
+    with app.app_context():
+        from app.extensions import db as wdb
+        wdb.create_all()
+        sm = wdb.session.query(SM).filter_by(trip_id=tid).first()
+        assert sm is not None, 'no SeatMap found'
+        data = json.loads(sm.data) if sm.data else {}
+        assert set(data.keys()) == {'1A', '1B'}, \
+            f'snapshot seats do not match layout: {set(data.keys())}'
+        assert sm.version == '1.0.0', f'unexpected version: {sm.version}'
+        assert sm.source == 'geometry', f'unexpected source: {sm.source}'
 
 
 def test_concurrent_layout_saves_serialized():
     """Two concurrent layout saves for the SAME bus must be serialized
-    (bus row lock prevents conflicting writes)."""
+    (bus row lock prevents conflicting writes). Both versioned saves succeed,
+    but the final active layout is deterministic (the last commit wins)."""
+    from app.models import GeometryLayout as GL
     _remove_concurrent_db()
     app = _make_concurrent_app()
     results = []
@@ -1498,11 +1524,6 @@ def test_concurrent_layout_saves_serialized():
             with app.app_context():
                 from app.extensions import db as wdb
                 wdb.create_all()
-                # Re-fetch the bus in this thread's session
-                btrip_bus = wdb.session.get(Bus, bid)
-                # Simulate operator login context
-                from flask import Flask
-                # Use test client to hit the actual route
                 with app.test_client() as wc:
                     wc.post('/auth/register', data={
                         'name': 'Op', 'email': 'oplock@example.test',
@@ -1538,18 +1559,37 @@ def test_concurrent_layout_saves_serialized():
     for t in threads:
         t.join()
     _remove_concurrent_db()
-    assert len(results) == 2
-    # Exactly one should succeed (the other is serialized after the first
-    # deactivates the active layout; both can actually succeed since they're
-    # versioned saves - the key is no deadlock or corruption)
-    ok_count = sum(1 for r in results if r.get('ok') is True)
-    assert ok_count >= 1, f'at least one layout save should succeed: {results}'
+    assert len(results) == 2, f'expected 2 results, got {results}'
+    # Both saves should succeed (versioned, no conflict between them);
+    # the bus lock serializes them so neither corrupts the other.
+    for r in results:
+        assert r.get('ok') is True, f'layout save failed: {r}'
+        assert 'layout_id' in r, f'no layout_id in response: {r}'
+        assert 'version' in r, f'no version in response: {r}'
+    # Final active layout in the DB must be one of the two versions,
+    # and only one layout should be active.
+    with app.app_context():
+        from app.extensions import db as wdb
+        wdb.create_all()
+        active = wdb.session.query(GL).filter_by(
+            bus_id=bid, is_active=True).all()
+        assert len(active) == 1, f'expected exactly one active layout, got {len(active)}'
+        assert active[0].version in ('1.0.0', '1.0.1'), \
+            f'unexpected final version: {active[0].version}'
 
 
 def test_layout_save_and_first_booking_race():
-    """Layout save concurrent with first-time booking on the SAME trip:
-    snapshot protects the trip from inconsistent seat maps."""
+    """Layout save concurrent with first-time booking on the SAME trip.
+
+    With the shared Bus lock, the two operations are serialized:
+      - If booking wins: snapshot is created with seats 1A+1B; layout save
+        that removes 1B is rejected (400).
+      - If layout save wins: layout is changed to only 1A; snapshot is then
+        based on the new layout; valid_seats(['1A','1B']) returns False.
+    Either outcome is safe -- no inconsistent seat map can result.
+    """
     from app.routes import ensure_seat_map, valid_seats
+    from app.models import SeatMap as SM, GeometryLayout as GL
     _remove_concurrent_db()
     app = _make_concurrent_app()
     race_results = []
@@ -1593,9 +1633,13 @@ def test_layout_save_and_first_booking_race():
                 wtrip = wdb.session.get(Trip, tid)
                 sm = ensure_seat_map(wtrip)
                 ok = valid_seats(wtrip, ['1A', '1B'])
-                race_results.append(('booking', ok, sm.id))
+                # Capture snapshot contents while still in this session
+                data = json.loads(sm.data) if sm.data else {}
+                race_results.append(('booking', ok, sm.id,
+                                     list(data.keys()), sm.version))
+                wdb.session.commit()
         except Exception as exc:
-            race_results.append(('booking-error', str(exc), None))
+            race_results.append(('booking-error', str(exc), None, None, None))
 
     def layout_save_worker():
         try:
@@ -1623,10 +1667,11 @@ def test_layout_save_and_first_booking_race():
                                  'aisle_width': 60, 'orientation': 'horizontal'},
                         'version': '1.0.1', 'name': 'Reduced',
                     })
-                    race_results.append(('layout', resp.get_json().get('ok',
-                                                               False), None))
+                    body = resp.get_json()
+                    race_results.append(('layout', body.get('ok', False),
+                                         body.get('errors', []), None, None))
         except Exception as exc:
-            race_results.append(('layout-error', str(exc), None))
+            race_results.append(('layout-error', str(exc), None, None, None))
 
     threads = [
         threading.Thread(target=booking_worker),
@@ -1638,9 +1683,49 @@ def test_layout_save_and_first_booking_race():
         t.join()
     _remove_concurrent_db()
     assert len(race_results) == 2, f'expected 2 results, got {race_results}'
-    # At minimum, no errors should occur
     errs = [r for r in race_results if 'error' in r[0]]
     assert not errs, f'unexpected errors: {errs}'
+
+    booking = [r for r in race_results if r[0] == 'booking']
+    layout = [r for r in race_results if r[0] == 'layout']
+    assert len(booking) == 1, f'expected 1 booking result, got {booking}'
+    assert len(layout) == 1, f'expected 1 layout result, got {layout}'
+
+    b_ok = booking[0][1]
+    b_snapshot_id = booking[0][2]
+    b_seat_ids = set(booking[0][3]) if booking[0][3] else set()
+    b_version = booking[0][4]
+    l_ok = layout[0][1]
+    l_errors = layout[0][2] or []
+
+    # Exactly one of the following must hold:
+    # (a) Booking created snapshot first -> layout save rejected
+    # (b) Layout save won -> snapshot based on reduced layout, 1B not valid
+    if b_ok and '1A' in b_seat_ids and '1B' in b_seat_ids:
+        # Outcome (a): booking won, snapshot has both seats, layout save rejected
+        assert l_ok is False, f'layout save should be rejected when snapshot holds 1B: {l_errors}'
+        assert any('held or booked' in e for e in l_errors), \
+            f'safety error should mention held/booked seats: {l_errors}'
+        assert b_version == '1.0.0', f'snapshot version should be original: {b_version}'
+    elif not b_ok and '1B' not in b_seat_ids:
+        # Outcome (b): layout save won, snapshot based on reduced layout, 1B invalid
+        assert l_ok is True, f'layout save should succeed when no snapshot yet: {layout}'
+        assert '1A' in b_seat_ids, f'snapshot should still have 1A: {b_seat_ids}'
+        assert b_version == '1.0.1', f'snapshot version should be reduced: {b_version}'
+    else:
+        # Unexpected intermediate state
+        assert False, f'unexpected race outcome: booking={b_ok}, seats={b_seat_ids}, layout_ok={l_ok}, errors={l_errors}'
+
+    # Final DB state: exactly one SeatMap for this trip, one active layout
+    with app.app_context():
+        from app.extensions import db as wdb
+        wdb.create_all()
+        sms = wdb.session.query(SM).filter_by(trip_id=tid).all()
+        assert len(sms) == 1, f'expected exactly one SeatMap, got {len(sms)}'
+        active_layouts = wdb.session.query(GL).filter_by(
+            bus_id=bid, is_active=True).all()
+        assert len(active_layouts) == 1, \
+            f'expected exactly one active layout, got {len(active_layouts)}'
 
 
 # ---------------------------------------------------------------------------
@@ -1692,4 +1777,101 @@ def test_legacy_to_geometry_transition_preserves_bookings(app, client):
         assert valid_seats(trip, ['1B']) is True
         # But cannot book a seat not in either (e.g., 1C not in geometry)
         assert valid_seats(trip, ['1C']) is False
+
+
+# ---------------------------------------------------------------------------
+# Fix #3: Reservation protection - outbound and return trips independently
+# ---------------------------------------------------------------------------
+
+def test_reserved_seats_remain_available_after_layout_change_rejected(app, client):
+    """End-to-end: existing booking → snapshot → layout change rejected
+    → reserved seat still visible and bookable (outbound and return trips)."""
+    from app.routes import ensure_seat_map, trip_valid_seats, valid_seats
+    with app.app_context():
+        operator, bus = make_operator_and_bus()
+        bus_id = bus.id
+        # Initial geometry layout with seats 1A, 1B
+        layout = GeometryLayout(bus_id=bus.id, version='1.0.0', name='L1',
+            data=json.dumps({'components': [
+                {'id': 'c1', 'type': 'seat', 'x': 10, 'y': 10,
+                 'width': 40, 'height': 20},
+                {'id': 'c2', 'type': 'seat', 'x': 50, 'y': 10,
+                 'width': 40, 'height': 20},
+            ], 'grid': {'spacing': 20}}), is_active=True)
+        db.session.add(layout)
+        db.session.commit()
+        # Outbound trip
+        trip_id = make_trip_with_geometry(app, operator, bus,
+                                          route_source='S', route_destination='D')
+        # Return trip on same bus (reversed route)
+        return_trip_id = make_trip_with_geometry(app, operator, bus,
+                                                 route_source='D', route_destination='S',
+                                                 days_from_now=3)
+        # Existing booking on OUTBOUND for seat 1B (no snapshot yet)
+        user = User(name='Pax', email='pax@example.test',
+                    role='passenger', status='active')
+        user.set_password('StrongPass123!')
+        db.session.add(user)
+        db.session.flush()
+        booking = Booking(reference='BVRES', user_id=user.id,
+                          trip_id=trip_id, seats='1B', total=500,
+                          status='confirmed', payment_status='paid')
+        db.session.add(booking)
+        db.session.flush()
+        db.session.add(BookedSeat(trip_id=trip_id, seat_no='1B',
+                                  booking_id=booking.id))
+        # Existing hold on RETURN for seat 1A (no snapshot yet)
+        db.session.add(SeatHold(trip_id=return_trip_id, seat_no='1A',
+                                user_id=user.id,
+                                expires_at=datetime.now() + timedelta(minutes=8)))
+        db.session.commit()
+        # Create snapshots for both trips (merges reservations)
+        trip = db.session.get(Trip, trip_id)
+        sm_out = ensure_seat_map(trip)
+        r_trip = db.session.get(Trip, return_trip_id)
+        sm_ret = ensure_seat_map(r_trip)
+        assert '1B' in json.loads(sm_out.data), \
+            'outbound booked seat 1B must be in snapshot'
+        assert '1A' in json.loads(sm_ret.data), \
+            'return held seat 1A must be in snapshot'
+        op_email = operator.email  # save before context closes
+    # Login passenger
+    make_passenger(client, 'paxres@example.test')
+    # GET outbound book page: 1A and 1B must both be visible (from snapshot)
+    response = client.get(f'/passenger/book/{trip_id}')
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert '1A' in html and '1B' in html, \
+        'outbound snapshot seats must be visible'
+    # GET return trip book page: 1A and 1B must both be visible
+    response = client.get(f'/passenger/book/{return_trip_id}')
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert '1A' in html and '1B' in html, \
+        'return snapshot seats must be visible'
+    # Try to change layout to remove 1B → must be rejected (outbound snapshot locks it)
+    login_operator(app, client, email=op_email)
+    response = client.post(f'/operator/seat-layout/{bus_id}', json={
+        'components': [{'id': 'c1', 'type': 'seat', 'x': 10,
+                        'y': 10, 'width': 40, 'height': 20}],
+        'grid': {'rows': 30, 'cols': 40, 'spacing': 20, 'aisle_width': 60,
+                 'orientation': 'horizontal'},
+        'version': '1.0.1', 'name': 'Reduced Layout',
+    })
+    assert response.status_code == 400
+    data = response.get_json()
+    assert data['ok'] is False
+    assert any('held or booked' in e for e in data['errors']), \
+        'safety gate must reject layout that removes reserved seats'
+    # After rejection, reserved seats must still be valid
+    with app.app_context():
+        trip = db.session.get(Trip, trip_id)
+        r_trip = db.session.get(Trip, return_trip_id)
+        assert valid_seats(trip, ['1B']) is True, \
+            'outbound reserved seat 1B must still be valid'
+        assert valid_seats(r_trip, ['1A']) is True, \
+            'return reserved seat 1A must still be valid'
+        # trip_valid_seats still returns snapshot seats
+        assert trip_valid_seats(trip) == {'1A', '1B'}
+        assert trip_valid_seats(r_trip) == {'1A', '1B'}
 
