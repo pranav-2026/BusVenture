@@ -9,6 +9,7 @@ Before planning, reviewing, or changing anything:
 1. Read the complete root-level `roadmap.md` from the latest `main` branch.
 2. Read the complete root-level `AI_TEAM_GOVERNANCE.md` from the latest `main` branch.
 3. Read `README.md` and inspect the relevant source code, tests, configuration, and documentation for the task.
+4. Read `docs/PROJECT_DOCUMENTATION_INDEX.md` and the six canonical documents in its prescribed order before broad planning; for a narrowly scoped task, read the index and every document relevant to that task.
 
 Do not rely on an earlier chat, cached context, or a local/stale copy when a newer version exists on `main`. If either required document is missing, unreadable, or ambiguous, stop and ask the project owner for clarification. Do not guess.
 
