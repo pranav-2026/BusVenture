@@ -295,6 +295,46 @@ class VehiclePhoto(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     bus = db.relationship('Bus', backref=db.backref('photos', lazy=True, cascade='all, delete-orphan'))
 
+
+
+class GeometryLayout(db.Model):
+    """Versioned seat layout geometry for B2 drag-and-drop designer."""
+    id = db.Column(db.Integer, primary_key=True)
+    bus_id = db.Column(db.Integer, db.ForeignKey('bus.id'), nullable=False, index=True)
+    version = db.Column(db.String(32), nullable=False, default='1.0.0')
+    name = db.Column(db.String(100), nullable=False, default='Default Layout')
+    description = db.Column(db.String(200), default='')
+    # JSON data stores: components={id: {type, x, y, width, height, properties}}, grid={rows, cols, spacing, aisle_width, orientation}
+    data = db.Column(db.Text, nullable=False, default='{}')
+    # Old seat_layout preserved for backward compatibility
+    # legacy_seat_layout = db.Column(db.String(20), default='2+2')  # kept as read-only historical
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, onupdate=datetime.utcnow)
+    # Soft delete flag - layout locked when trips exist
+    is_active = db.Column(db.Boolean, default=True)
+    
+    bus = db.relationship('Bus', backref=db.backref('geometry_layouts', lazy=True, cascade='all, delete-orphan'))
+
+
+class SeatMap(db.Model):
+    """Immutable snapshot of valid seat IDs for a trip, derived from the bus layout.
+
+    A SeatMap is created the first time a trip is held or booked. It snapshots the
+    valid seat IDs (e.g. 1A, 1B, 2A) from either the bus's active GeometryLayout or
+    the legacy Bus.seat_layout column. Once created it never changes, so operator
+    layout edits can never invalidate seats already held or booked on existing trips.
+    """
+    __tablename__ = 'seat_map'
+    id = db.Column(db.Integer, primary_key=True)
+    trip_id = db.Column(db.Integer, db.ForeignKey('trip.id'), nullable=False, index=True, unique=True)
+    source = db.Column(db.String(20), nullable=False, default='legacy')  # 'legacy' or 'geometry'
+    version = db.Column(db.String(32), nullable=False, default='2+2')    # seat_layout or geometry version
+    # JSON: {seat_id: {row, col, component_id, type, x, y, width, height}}
+    data = db.Column(db.Text, nullable=False, default='{}')
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    trip = db.relationship('Trip', backref=db.backref('seat_map', uselist=False))
+
+
 class VehicleDocument(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     bus_id = db.Column(db.Integer, db.ForeignKey('bus.id'), nullable=False, index=True)

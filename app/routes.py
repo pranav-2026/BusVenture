@@ -10,7 +10,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from .extensions import db
 from .models import (User, Bus, BusRoute, Trip, SeatHold, Booking, Payment, Refund, Coupon, CouponUse,
-                     LoyaltyTransaction, Notification, Review, FavouriteRoute, Complaint, TicketVerification, AuditLog, BookedSeat, TripLocation, PassengerProfile, BookingTraveller, TripStop, BookingStopSelection, Driver, Commission, PlatformSetting)
+                     LoyaltyTransaction, Notification, Review, FavouriteRoute, Complaint, TicketVerification, AuditLog, BookedSeat, TripLocation, PassengerProfile, BookingTraveller, TripStop, BookingStopSelection, Driver, GeometryLayout, SeatMap, Commission, PlatformSetting)
 
 main = Blueprint('main', __name__)
 auth = Blueprint('auth', __name__)
@@ -104,17 +104,250 @@ def trip_seats(trip):
     return booked, held, genders
 
 
-def valid_seats(trip, seats):
-    # Seat labels follow the bus layout: 2+2 uses A-D; 2+1 uses A-C.
-    columns = 'ABC' if (trip.bus.seat_layout or '2+2') == '2+1' else 'ABCD'
+def compute_valid_seats(trip):
+    """Return the set of valid seat IDs for a trip without writing to the DB.
+
+    Uses the bus's active GeometryLayout if one exists (generating stable IDs such
+    as 1A, 1B, 2A from seat components), otherwise falls back to the legacy
+    Bus.seat_layout column. Safe to call on GET requests (no DB writes).
+    """
+    bus = trip.bus
+    layout = GeometryLayout.query.filter_by(
+        bus_id=bus.id, is_active=True
+    ).order_by(GeometryLayout.updated_at.desc()).first()
+    if layout:
+        return set(generate_seat_map_from_layout(layout).keys())
+    # Legacy: seat labels follow the bus layout: 2+2 uses A-D; 2+1 uses A-C.
+    columns = 'ABC' if (bus.seat_layout or '2+2') == '2+1' else 'ABCD'
     per_row = len(columns)
-    valid = {
+    return {
         f'{row}{column}'
-        for row in range(1, (trip.bus.seats + per_row - 1) // per_row + 1)
+        for row in range(1, (bus.seats + per_row - 1) // per_row + 1)
         for column in columns
-        if (row - 1) * per_row + columns.index(column) < trip.bus.seats
+        if (row - 1) * per_row + columns.index(column) < bus.seats
     }
-    return bool(seats) and len(seats) <= 6 and set(seats).issubset(valid)
+
+
+def seat_ids_from_components(components, grid):
+    """Return the set of stable seat IDs that a set of seat components would produce.
+
+    Pure function (no DB writes): seats sorted front-to-back (y) then left-to-right
+    (x), grouped into rows by y proximity, assigned row number + column letter.
+    Used both for generating SeatMap snapshots and for validating that a proposed
+    layout does not invalidate already-held/booked seats.
+    """
+    if not isinstance(components, list):
+        components = []
+    seats = [c for c in components
+             if isinstance(c, dict) and c.get('type') == 'seat']
+    seats.sort(key=lambda c: (float(c.get('y', 0) or 0), float(c.get('x', 0) or 0)))
+    spacing = float((grid or {}).get('spacing', 20) or 20)
+    row_tolerance = max(spacing / 2, 15)
+    rows = []
+    current_row = []
+    current_y = None
+    for seat in seats:
+        y = float(seat.get('y', 0) or 0)
+        if current_y is None or abs(y - current_y) <= row_tolerance:
+            current_row.append(seat)
+            if current_y is None:
+                current_y = y
+        else:
+            current_row.sort(key=lambda c: float(c.get('x', 0) or 0))
+            rows.append(current_row)
+            current_row = [seat]
+            current_y = y
+    if current_row:
+        current_row.sort(key=lambda c: float(c.get('x', 0) or 0))
+        rows.append(current_row)
+    seat_ids = set()
+    for row_idx, row in enumerate(rows, start=1):
+        for col_idx in range(len(row)):
+            seat_ids.add(f'{row_idx}{chr(ord("A") + col_idx)}')
+    return seat_ids
+
+
+def generate_seat_map_from_layout(layout):
+    """Generate a seat_id -> info dict from a GeometryLayout's seat components.
+
+    Seats are sorted front-to-back (y) then left-to-right (x), grouped into rows
+    by y proximity, and assigned stable IDs: row number + column letter (1A, 1B...).
+    """
+    try:
+        data = json.loads(layout.data or '{}')
+    except (ValueError, TypeError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    components = data.get('components', []) or []
+    grid = data.get('grid', {}) or {}
+    if not isinstance(components, list):
+        components = []
+    # Reuse the pure component-to-IDs logic for the IDs, then enrich with info.
+    seat_ids = seat_ids_from_components(components, grid)
+    seats = [c for c in components if isinstance(c, dict) and c.get('type') == 'seat']
+    seats.sort(key=lambda c: (float(c.get('y', 0) or 0), float(c.get('x', 0) or 0)))
+    spacing = float(grid.get('spacing', 20) or 20)
+    row_tolerance = max(spacing / 2, 15)
+    rows = []
+    current_row = []
+    current_y = None
+    for seat in seats:
+        y = float(seat.get('y', 0) or 0)
+        if current_y is None or abs(y - current_y) <= row_tolerance:
+            current_row.append(seat)
+            if current_y is None:
+                current_y = y
+        else:
+            current_row.sort(key=lambda c: float(c.get('x', 0) or 0))
+            rows.append(current_row)
+            current_row = [seat]
+            current_y = y
+    if current_row:
+        current_row.sort(key=lambda c: float(c.get('x', 0) or 0))
+        rows.append(current_row)
+    seat_map = {}
+    for row_idx, row in enumerate(rows, start=1):
+        for col_idx, seat in enumerate(row):
+            col_letter = chr(ord('A') + col_idx)
+            seat_id = f'{row_idx}{col_letter}'
+            seat_map[seat_id] = {
+                'row': row_idx,
+                'col': col_letter,
+                'component_id': seat.get('id', f'comp-{row_idx}-{col_idx}'),
+                'type': seat.get('type', 'seat'),
+                'x': float(seat.get('x', 0) or 0),
+                'y': float(seat.get('y', 0) or 0),
+                'width': float(seat.get('width', 40) or 40),
+                'height': float(seat.get('height', 20) or 20),
+            }
+    return seat_map
+
+
+def generate_seat_map_legacy(bus):
+    """Generate a seat_id -> info dict from the legacy Bus.seat_layout column."""
+    columns = 'ABC' if (bus.seat_layout or '2+2') == '2+1' else 'ABCD'
+    per_row = len(columns)
+    seat_map = {}
+    for row in range(1, (bus.seats + per_row - 1) // per_row + 1):
+        for col_idx, column in enumerate(columns):
+            if (row - 1) * per_row + col_idx >= bus.seats:
+                continue
+            seat_id = f'{row}{column}'
+            seat_map[seat_id] = {
+                'row': row,
+                'col': column,
+                'component_id': None,
+                'type': 'seat',
+                'x': None, 'y': None, 'width': None, 'height': None,
+            }
+    return seat_map
+
+
+def build_seat_rows(seat_ids):
+    """Group seat IDs like '1A', '1B' into rows for the passenger seat map template."""
+    import re
+    rows = {}
+    for sid in seat_ids:
+        m = re.match(r'^(\d+)([A-Z]+)$', sid or '')
+        if not m:
+            continue
+        row_num = int(m.group(1))
+        col = m.group(2)
+        rows.setdefault(row_num, []).append({'id': sid, 'col': col})
+    result = []
+    for row_num in sorted(rows):
+        seats = sorted(rows[row_num], key=lambda s: s['col'])
+        result.append({'number': row_num, 'seats': seats})
+    return result
+
+
+def ensure_seat_map(trip):
+    """Create (once) an immutable seat-map snapshot for a trip.
+
+    The snapshot locks the valid seat IDs for this trip so that operator layout
+    edits can never invalidate seats already held or booked. Existing BookedSeat
+    and SeatHold records are merged into the snapshot so that a legacy-to-geometry
+    transition never drops a seat that already has a reservation.
+
+    Safe to call concurrently: locks the Bus row (same lock used by
+    seat_layout_designer) so layout saves and snapshot creation are serialized.
+    Consistent lock order: Bus row only. The unique constraint on trip_id
+    deduplicates concurrent creators.
+    """
+    # Lock the Bus row -- the same lock seat_layout_designer acquires -- so that
+    # layout saves and snapshot creation are strictly serialized. Reading the
+    # active layout while holding the Bus lock guarantees the snapshot is based
+    # on the layout that will not change underneath it.
+    bus = db.session.execute(
+        db.select(Bus).where(Bus.id == trip.bus_id).with_for_update()
+    ).scalar_one()
+    existing = SeatMap.query.filter_by(trip_id=trip.id).first()
+    if existing:
+        return existing
+    layout = GeometryLayout.query.filter_by(
+        bus_id=bus.id, is_active=True
+    ).order_by(GeometryLayout.updated_at.desc()).first()
+    if layout:
+        seat_data = generate_seat_map_from_layout(layout)
+        source = 'geometry'
+        version = layout.version
+    else:
+        seat_data = generate_seat_map_legacy(bus)
+        source = 'legacy'
+        version = bus.seat_layout or '2+2'
+
+    # Merge existing reservations into the snapshot so a layout change cannot
+    # invalidate seats that are already held or booked on this trip.
+    booked_seats = {x.seat_no for x in BookedSeat.query.filter_by(trip_id=trip.id).all()}
+    active_holds = {x.seat_no for x in SeatHold.query.filter_by(trip_id=trip.id)
+                    .filter(SeatHold.expires_at > datetime.now()).all()}
+    for seat_id in (booked_seats | active_holds):
+        if seat_id not in seat_data:
+            seat_data[seat_id] = {
+                'row': None, 'col': None, 'component_id': None,
+                'type': 'seat', 'x': None, 'y': None, 'width': None, 'height': None,
+                'reserved_before_snapshot': True,
+            }
+
+    seat_map = SeatMap(
+        trip_id=trip.id, source=source, version=version,
+        data=json.dumps(seat_data),
+    )
+    try:
+        with db.session.begin_nested():
+            db.session.add(seat_map)
+            db.session.flush()
+        # Do NOT commit here: caller (hold_seats/book) owns transaction
+        # boundaries. Committing here would persist unrelated pending changes.
+        return seat_map
+    except IntegrityError:
+        # Another request created the snapshot concurrently; the savepoint was
+        # already rolled back by the context manager. Use the existing snapshot.
+        return SeatMap.query.filter_by(trip_id=trip.id).first()
+
+
+def trip_valid_seats(trip):
+    """Return the set of valid seat IDs for a trip.
+
+    Uses the immutable SeatMap snapshot if one exists; otherwise computes on the
+    fly from the current layout (legacy or geometry). Call ensure_seat_map() first
+    when you need to lock the layout before validating holds/bookings.
+    """
+    seat_map = SeatMap.query.filter_by(trip_id=trip.id).first()
+    if seat_map:
+        try:
+            return set((json.loads(seat_map.data or '{}') or {}).keys())
+        except (ValueError, TypeError):
+            return set()
+    return compute_valid_seats(trip)
+
+
+def valid_seats(trip, seats):
+    """Check that seats are valid, non-empty, within the per-journey limit, and
+    all belong to the trip's valid seat set (geometry-aware)."""
+    valid_set = trip_valid_seats(trip)
+    return bool(seats) and len(seats) <= 6 and set(seats).issubset(valid_set)
 
 
 
@@ -457,6 +690,9 @@ def hold_seats(trip_id):
     trip = Trip.query.get_or_404(trip_id)
     if trip.status != 'scheduled' or trip.departure <= datetime.now(): abort(400)
     seats = sorted(set(x.strip().upper() for x in request.form.getlist('seats') if x.strip()))
+    # Lock the trip's seat map snapshot before validating, so layout edits cannot
+    # invalidate seats being held. The snapshot is immutable once created.
+    ensure_seat_map(trip)
     if not valid_seats(trip, seats): return {'ok': False, 'message': 'Choose 1 to 6 valid seats.'}, 400
     try:
         passenger_id = int(current_user.get_id())
@@ -554,6 +790,11 @@ def book(trip_id):
             return redirect(url_for('main.search'))
         seats=sorted(set(s.strip().upper() for s in request.form.getlist('seats') if s.strip()))
         return_seats=sorted(set(s.strip().upper() for s in request.form.getlist('return_seats') if s.strip()))
+        # Lock seat-map snapshots before validating so layout edits cannot invalidate
+        # seats being booked. Snapshots are immutable once created.
+        ensure_seat_map(trip)
+        if return_trip:
+            ensure_seat_map(return_trip)
         if not valid_seats(trip, seats) or (return_trip and not valid_seats(return_trip, return_seats)):
             flash('Choose 1 to 6 valid seats for each journey.', 'warning'); return redirect(url_for('passenger.book',trip_id=trip.id,return_trip=return_id))
         coupon_code=request.form.get('coupon','').strip().upper(); discount=0; coupon=None
@@ -722,8 +963,28 @@ def book(trip_id):
             addon_services = {}
     booked,held,genders=trip_seats(trip)
     return_booked,return_held,return_genders=trip_seats(return_trip) if return_trip else (set(),set(),{})
+    # Build structured seat rows from the trip's authoritative valid seat IDs.
+    # trip_valid_seats() returns the SeatMap snapshot once one exists (created
+    # on first hold/book), so display always matches booking validation even
+    # after layout changes. Falls back to compute_valid_seats() for trips
+    # without a snapshot yet.
+    seat_rows = build_seat_rows(trip_valid_seats(trip))
+    for row in seat_rows:
+        for seat in row['seats']:
+            seat['booked'] = seat['id'] in booked
+            seat['held'] = seat['id'] in held
+            seat['gender'] = genders.get(seat['id'])
+    return_seat_rows = []
+    if return_trip:
+        return_seat_rows = build_seat_rows(trip_valid_seats(return_trip))
+        for row in return_seat_rows:
+            for seat in row['seats']:
+                seat['booked'] = seat['id'] in return_booked
+                seat['held'] = seat['id'] in return_held
+                seat['gender'] = return_genders.get(seat['id'])
     return render_template('passenger/book.html',trip=trip,booked=booked,held=held,genders=genders,
         return_trip=return_trip,return_booked=return_booked,return_held=return_held,return_genders=return_genders,
+        seat_rows=seat_rows, return_seat_rows=return_seat_rows,
         traveller_profiles=PassengerProfile.query.filter_by(user_id=current_user.id).order_by(PassengerProfile.name.asc()).all(),
         boarding_stops=TripStop.query.filter(TripStop.trip_id==trip.id,TripStop.active.is_(True),TripStop.stop_type.in_(['boarding','both'])).order_by(TripStop.stop_order).all(),
         drop_stops=TripStop.query.filter(TripStop.trip_id==trip.id,TripStop.active.is_(True),TripStop.stop_type.in_(['drop','both'])).order_by(TripStop.stop_order).all(),
@@ -1035,6 +1296,216 @@ def manage_bus():
         else: db.session.add(bus); db.session.commit(); flash('Bus added.', 'success')
         return redirect(url_for('operator.manage_bus'))
     return render_template('operator/buses.html',buses=Bus.query.filter_by(operator_id=current_user.id).all())
+
+
+@operator.route('/seat-layout/<int:bus_id>', methods=['GET', 'POST'])
+@role_required('operator')
+def seat_layout_designer(bus_id):
+    """Design, save and load a versioned bus seat-layout geometry.
+
+    Secured by:
+      - @role_required('operator') -> login + operator role + approved status
+      - bus ownership: bus.operator_id == current_user.id (404 otherwise, no IDOR)
+      - Flask-WTF CSRF on the state-changing POST (client sends X-CSRFToken)
+    """
+    bus = db.session.execute(
+        db.select(Bus).where(
+            Bus.id == bus_id, Bus.operator_id == current_user.id
+        ).with_for_update()
+    ).scalar_one_or_none()
+    if not bus:
+        abort(404)
+    ALLOWED_TYPES = {
+        'seat', 'driver', 'steering', 'door', 'window', 'aisle', 'exit',
+        'sleeper', 'washroom', 'stairs',
+    }
+    # Component types that occupy solid space and must not overlap each other.
+    SOLID_TYPES = {
+        'seat', 'driver', 'steering', 'door', 'window', 'exit',
+        'sleeper', 'washroom', 'stairs',
+    }
+    CANVAS_W, CANVAS_H = 800, 600
+    MAX_COMPONENTS = 200
+    MAX_SEATS = 120  # generous upper bound; individual bus.seats still governs bookings
+
+    if request.method == 'POST':
+        payload = request.get_json(force=True, silent=True) or {}
+        components = payload.get('components', [])
+        grid = payload.get('grid', {
+            'rows': 30, 'cols': 40, 'spacing': 20, 'aisle_width': 60,
+            'orientation': 'horizontal',
+        })
+        version = str(payload.get('version', '1.0.0'))[:32]
+        name = str(payload.get('name', 'Default Layout'))[:100]
+        description = str(payload.get('description', ''))[:200]
+
+        errors = []
+
+        # ---- Grid validation ----
+        if not isinstance(grid, dict):
+            errors.append('grid must be an object')
+        else:
+            try:
+                grid_rows = int(grid.get('rows', 30))
+                grid_cols = int(grid.get('cols', 40))
+                grid_spacing = int(grid.get('spacing', 20))
+                grid_aisle = int(grid.get('aisle_width', 60))
+            except (TypeError, ValueError):
+                grid_rows = grid_cols = grid_spacing = grid_aisle = None
+                errors.append('grid rows/cols/spacing/aisle_width must be integers')
+            grid_orientation = grid.get('orientation', 'horizontal')
+            if grid_orientation not in ('horizontal', 'vertical'):
+                errors.append('grid orientation must be "horizontal" or "vertical"')
+            if grid_rows is not None:
+                if not 1 <= grid_rows <= 100:
+                    errors.append('grid rows must be between 1 and 100')
+                if not 1 <= grid_cols <= 100:
+                    errors.append('grid cols must be between 1 and 100')
+                if grid_spacing is not None and not 1 <= grid_spacing <= 200:
+                    errors.append('grid spacing must be between 1 and 200')
+                if grid_aisle is not None and not 0 <= grid_aisle <= 200:
+                    errors.append('grid aisle_width must be between 0 and 200')
+
+        # ---- Component validation ----
+        if not isinstance(components, list):
+            errors.append('components must be a list')
+        else:
+            if len(components) > MAX_COMPONENTS:
+                errors.append(f'too many components (max {MAX_COMPONENTS})')
+            seat_count = sum(1 for c in components if isinstance(c, dict) and c.get('type') == 'seat')
+            if seat_count > MAX_SEATS:
+                errors.append(f'too many seat components (max {MAX_SEATS})')
+            seen_ids = set()
+            normalized = []  # (x, y, w, h, type, cid) for solid overlap checks
+            for idx, comp in enumerate(components):
+                if not isinstance(comp, dict):
+                    errors.append(f'component {idx}: must be an object')
+                    continue
+                cid = comp.get('id')
+                if not cid or not isinstance(cid, str):
+                    errors.append(f'component {idx}: missing id')
+                    continue
+                if cid in seen_ids:
+                    errors.append(f'component {idx}: duplicate id {cid}')
+                    continue
+                seen_ids.add(cid)
+                ctype = comp.get('type')
+                if ctype not in ALLOWED_TYPES:
+                    errors.append(f'component {cid}: invalid type {ctype!r}')
+                    continue
+                try:
+                    x = float(comp.get('x', 0))
+                    y = float(comp.get('y', 0))
+                    w = float(comp.get('width', 40))
+                    h = float(comp.get('height', 20))
+                except (TypeError, ValueError):
+                    errors.append(f'component {cid}: invalid geometry values')
+                    continue
+                if x < 0 or y < 0 or w <= 0 or h <= 0:
+                    errors.append(f'component {cid}: geometry must be positive')
+                    continue
+                if x + w > CANVAS_W or y + h > CANVAS_H:
+                    errors.append(f'component {cid}: exceeds canvas bounds')
+                    continue
+                normalized.append((x, y, w, h, ctype, cid))
+
+        # ---- Overlap / collision validation (solid components only) ----
+        if not errors:
+            for i in range(len(normalized)):
+                xi, yi, wi, hi, ti, idi = normalized[i]
+                if ti not in SOLID_TYPES:
+                    continue
+                for j in range(i + 1, len(normalized)):
+                    xj, yj, wj, hj, tj, idj = normalized[j]
+                    if tj not in SOLID_TYPES:
+                        continue
+                    # Bounding-box intersection with a 1px tolerance.
+                    if (xi < xj + wj and xi + wi > xj and
+                            yi < yj + hj and yi + hi > yj):
+                        errors.append(
+                            f'component {idi} ({ti}) overlaps component {idj} ({tj})'
+                        )
+                        break
+
+        if errors:
+            return {'ok': False, 'errors': errors}, 400
+
+        # Normalise grid for storage using validated values.
+        grid_out = {
+            'rows': grid_rows if grid_rows is not None else 30,
+            'cols': grid_cols if grid_cols is not None else 40,
+            'spacing': grid_spacing if grid_spacing is not None else 20,
+            'aisle_width': grid_aisle if grid_aisle is not None else 60,
+            'orientation': grid_orientation,
+        }
+
+        # Safety rule: a layout change must not invalidate seats already held or
+        # booked on active (future) trips for this bus. SeatMap snapshots lock
+        # existing trips, so we proactively reject saves that would remove seats
+        # still referenced by an active trip's snapshot. For trips without a
+        # snapshot yet, inspect BookedSeat and SeatHold records directly so a
+        # legacy-to-geometry transition never drops a reserved seat.
+        new_seat_ids = seat_ids_from_components(components, grid_out)
+        if new_seat_ids:
+            active_trips = Trip.query.join(Bus).filter(
+                Bus.id == bus.id,
+                Trip.status == 'scheduled',
+                Trip.departure > datetime.now(),
+            ).all()
+            for t in active_trips:
+                reserved = set()
+                sm = SeatMap.query.filter_by(trip_id=t.id).first()
+                if sm:
+                    try:
+                        reserved = set((json.loads(sm.data or '{}') or {}).keys())
+                    except (ValueError, TypeError):
+                        reserved = set()
+                else:
+                    # Trip has no snapshot yet: inspect live holds/bookings.
+                    reserved |= {x.seat_no for x in BookedSeat.query.filter_by(trip_id=t.id).all()}
+                    reserved |= {x.seat_no for x in SeatHold.query.filter_by(trip_id=t.id)
+                                 .filter(SeatHold.expires_at > datetime.now()).all()}
+                removed = reserved - new_seat_ids
+                if removed:
+                    errors.append(
+                        'Layout change would remove seats '
+                        + ', '.join(sorted(removed))
+                        + ' still held or booked on active trip '
+                        + str(t.id)
+                        + '. Complete or cancel those trips before editing the layout.'
+                    )
+                    break
+
+        if errors:
+            return {'ok': False, 'errors': errors}, 400
+
+        # Versioned persistence: deactivate prior active layout, store new one.
+        GeometryLayout.query.filter_by(bus_id=bus.id, is_active=True).update(
+            {GeometryLayout.is_active: False}
+        )
+        layout = GeometryLayout(
+            bus_id=bus.id,
+            version=version,
+            name=name,
+            description=description,
+            data=json.dumps({'components': components, 'grid': grid_out}),
+            is_active=True,
+        )
+        db.session.add(layout)
+        db.session.commit()
+        return {'ok': True, 'layout_id': layout.id, 'version': layout.version,
+                'message': 'Layout saved.'}
+
+    # GET: load the active layout for this bus (if any).
+    layout = GeometryLayout.query.filter_by(
+        bus_id=bus.id, is_active=True
+    ).order_by(GeometryLayout.updated_at.desc()).first()
+    layout_data = json.loads(layout.data) if layout and layout.data else {
+        'components': [],
+        'grid': {'rows': 30, 'cols': 40, 'spacing': 20, 'aisle_width': 60,
+                 'orientation': 'horizontal'},
+    }
+    return render_template('operator/seat_layout.html', bus=bus, layout=layout_data)
 
 @operator.route('/route',methods=['GET','POST'])
 @role_required('operator')
