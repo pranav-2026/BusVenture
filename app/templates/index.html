@@ -6,31 +6,88 @@
   <span class="dev-banner-message">🚧 BusVenture is under development. Payments are simulated — no real money is transferred.</span>
   <label for="dismiss-dev-banner" class="dev-banner-dismiss-btn" aria-label="Dismiss this notice">×</label>
 </div>
-<section class="hero hero-premium">
+
+<section class="hero-premium">
   <div class="hero-copy">
     <span class="eyebrow">THE SMARTER WAY TO TRAVEL</span>
     <h1>Your next journey<br><em>starts here.</em></h1>
     <p>Compare trusted bus operators, choose your perfect seat and travel with confidence.</p>
-    <div class="hero-trust"><span>✓ Easy booking</span><span>✓ Clear fares</span><span>✓ Secure seat holds</span></div>
+    <div class="hero-trust">
+      <span>✓ Easy booking</span>
+      <span>✓ Clear fares</span>
+      <span>✓ Secure seat holds</span>
+    </div>
   </div>
   <form class="search-panel search-panel-premium" action="{{ url_for('main.search') }}" method="get" id="home-search">
-    <div class="search-panel-heading"><div><span class="eyebrow">PLAN YOUR TRIP</span><h2>Where would you like to go?</h2></div><span class="search-icon">↗</span></div>
+    <div class="search-panel-heading">
+      <div>
+        <span class="eyebrow">PLAN YOUR TRIP</span>
+        <h2>Where would you like to go?</h2>
+      </div>
+      <span class="search-icon">↗</span>
+    </div>
     <div class="route-inputs">
       <label><span>FROM</span><input name="from" list="popular-cities" placeholder="Leaving from" autocomplete="off" required></label>
       <button type="button" class="swap-route" id="swap-route" aria-label="Swap origin and destination">⇄</button>
       <label><span>TO</span><input name="to" list="popular-cities" placeholder="Going to" autocomplete="off" required></label>
     </div>
     <datalist id="popular-cities"><option value="Salem"><option value="Chennai"><option value="Coimbatore"><option value="Bengaluru"><option value="Madurai"><option value="Namakkal"><option value="Trichy"><option value="Erode"><option value="Tiruppur"><option value="Tirunelveli"></datalist>
-    <div class="journey-inputs"><label><span>JOURNEY DATE</span><input type="date" name="date" min="{{ now_date if now_date is defined else '' }}"></label><label><span>RETURN DATE <small>OPTIONAL</small></span><input type="date" name="return_date"></label></div>
+    <div class="journey-inputs">
+      <label><span>JOURNEY DATE</span><input type="date" name="date" min="{{ now_date if now_date is defined else '' }}"></label>
+      <label><span>RETURN DATE <small>OPTIONAL</small></span><input type="date" name="return_date"></label>
+    </div>
     <button class="btn primary full search-submit" id="search-submit">Search buses <span>→</span></button>
     <div class="recent-searches" id="recent-searches" hidden><span>RECENT ROUTES</span><div id="recent-route-list"></div></div>
   </form>
 </section>
-<section class="home-highlights"><div><span class="highlight-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg></span><strong>Compare with clarity</strong><span>Timings, fares and bus types together</span></div><div><span class="highlight-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"></path><path d="M22 19h-6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1z"></path></svg></span><strong>Choose your seat</strong><span>Pick a seat that suits your journey</span></div><div><span class="highlight-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg></span><strong>Travel with confidence</strong><span>Your trips and tickets in one place</span></div></section>
-<section class="home-section"><div class="section-heading"><div><span class="eyebrow">BUILT AROUND YOUR JOURNEY</span><h2>A better way to get there</h2></div><a href="{{ url_for('main.search') }}">Explore buses →</a></div><div class="feature-grid"><article class="feature feature-modern"><b>01 / DISCOVER</b><h3>Find the right trip</h3><p>Explore available journeys and compare options before you decide.</p></article><article class="feature feature-modern"><b>02 / PERSONALISE</b><h3>Make it your journey</h3><p>Choose seats and review your booking details before checkout.</p></article><article class="feature feature-modern"><b>03 / GO</b><h3>Keep everything close</h3><p>Access your booking details and ticket from your account.</p></article></div></section>
-<section class="notice"><strong>Demo environment:</strong> Payments are simulated. Do not enter real banking or card details. Live GPS and messaging services are not connected.</section>
+
+<section class="home-highlights">
+  <div class="animate-card-delay-1"><span class="highlight-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg></span><strong>Compare with clarity</strong><span>Timings, fares and bus types together</span></div>
+  <div class="animate-card-delay-2"><span class="highlight-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"></path><path d="M22 19h-6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1z"></path></svg></span><strong>Choose your seat</strong><span>Pick a seat that suits your journey</span></div>
+  <div class="animate-card-delay-3"><span class="highlight-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg></span><strong>Travel with confidence</strong><span>Your trips and tickets in one place</span></div>
+</section>
+
+<section class="home-section">
+  <div class="section-heading">
+    <div>
+      <span class="eyebrow">BUILT AROUND YOUR JOURNEY</span>
+      <h2>A better way to get there</h2>
+    </div>
+    <a href="{{ url_for('main.search') }}">Explore buses →</a>
+  </div>
+  <div class="feature-grid">
+    <article class="feature feature-modern animate-card-delay-4">
+      <b>01 / DISCOVER</b>
+      <h3>Find the right trip</h3>
+      <p>Explore available journeys and compare options before you decide.</p>
+    </article>
+    <article class="feature feature-modern animate-card-delay-5">
+      <b>02 / PERSONALISE</b>
+      <h3>Make it your journey</h3>
+      <p>Choose seats and review your booking details before checkout.</p>
+    </article>
+    <article class="feature feature-modern animate-card-delay-6">
+      <b>03 / GO</b>
+      <h3>Keep everything close</h3>
+      <p>Access your booking details and ticket from your account.</p>
+    </article>
+  </div>
+</section>
+
+<footer class="home-footer">
+  <div class="container">
+    <div class="footer-inner">
+      <strong>{{ platform_settings.get('website_name','BusVenture') }}</strong>
+      <span>Travel better. Book smarter.</span>
+      <span>Demo platform · Simulated payments only</span>
+      <span class="dev-footer-badge">Under development · Simulated payments only</span>
+      <a href="{{ url_for('main.faq') }}" style="margin-left:auto;">Help & FAQ</a>
+    </div>
+  </div>
+</footer>
 {% endblock %}
-{% block scripts %}<script>
+{% block scripts %}
+<script>
 (()=>{
   const form=document.getElementById('home-search');
   if(!form)return;
@@ -62,4 +119,5 @@
     submitBtn.setAttribute('aria-label','Searching buses\u2026');
   });
 })();
-</script>{% endblock %}
+</script>
+{% endblock %}

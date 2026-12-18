@@ -1,1 +1,201 @@
-{% extends 'base.html' %}{% block title %}OTP Verification · BusVenture{% endblock %}{% block content %}<section class="otp-page"><div class="otp-container"><h2>Enter OTP Code</h2><p class="visual-only">Visual-only OTP screen — no real code is sent or verified. This is a design placeholder.</p><form method="post" class="otp-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><div class="otp-inputs"><input type="text" name="otp0" maxlength="1" placeholder="" pattern="[0-9]" inputmode="numeric" required><input type="text" name="otp1" maxlength="1" placeholder="" pattern="[0-9]" inputmode="numeric" required><input type="text" name="otp2" maxlength="1" placeholder="" pattern="[0-9]" inputmode="numeric" required><input type="text" name="otp3" maxlength="1" placeholder="" pattern="[0-9]" inputmode="numeric" required><input type="text" name="otp4" maxlength="1" placeholder="" pattern="[0-9]" inputmode="numeric" required><input type="text" name="otp5" maxlength="1" placeholder="" pattern="[0-9]" inputmode="numeric" required></div><button type="submit" class="btn primary">Verify</button></form></div>{% endblock %}
+{% extends 'base.html' %}
+{% block title %}OTP Verification · BusVenture{% endblock %}
+{% block content %}
+<div class="otp-page">
+  <section class="otp-container animate-card-delay-1">
+    <div class="otp-card-header">
+      <div class="otp-shield-badge">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+      </div>
+      <h1 class="otp-title">Verify your identity</h1>
+      <p class="otp-subtitle">We've sent a 6-digit code to your email. Enter it below to continue.</p>
+      <div class="otp-recipient-tag">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path></svg>
+        <span id="otp-email">user@example.com</span>
+      </div>
+    </div>
+
+    <form method="post" class="otp-form" id="otp-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="otp-orbit-stage">
+        <div class="otp-boxes-container" id="otp-boxes">
+          <div class="otp-input-slot">
+            <input type="text" name="otp0" maxlength="1" placeholder="" pattern="[0-9]" inputmode="numeric" required autocomplete="one-time-code" class="otp-input-field">
+          </div>
+          <div class="otp-input-slot">
+            <input type="text" name="otp1" maxlength="1" placeholder="" pattern="[0-9]" inputmode="numeric" required autocomplete="one-time-code" class="otp-input-field">
+          </div>
+          <div class="otp-input-slot">
+            <input type="text" name="otp2" maxlength="1" placeholder="" pattern="[0-9]" inputmode="numeric" required autocomplete="one-time-code" class="otp-input-field">
+          </div>
+          <div class="otp-input-slot">
+            <input type="text" name="otp3" maxlength="1" placeholder="" pattern="[0-9]" inputmode="numeric" required autocomplete="one-time-code" class="otp-input-field">
+          </div>
+          <div class="otp-input-slot">
+            <input type="text" name="otp4" maxlength="1" placeholder="" pattern="[0-9]" inputmode="numeric" required autocomplete="one-time-code" class="otp-input-field">
+          </div>
+          <div class="otp-input-slot">
+            <input type="text" name="otp5" maxlength="1" placeholder="" pattern="[0-9]" inputmode="numeric" required autocomplete="one-time-code" class="otp-input-field">
+          </div>
+        </div>
+        <svg class="final-tick" viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+      </div>
+
+      <div class="otp-error-text" id="otp-error" hidden></div>
+
+      <div class="otp-action-group">
+        <button type="submit" class="otp-submit-btn" id="otp-submit">
+          <span>Verify</span>
+          <svg class="otp-spinner" viewBox="0 0 24 24" hidden><circle cx="12" cy="12" r="10"></circle></svg>
+        </button>
+        <div class="otp-resend-row">
+          <span>Didn't receive the code?</span>
+          <button type="button" class="otp-resend-btn" id="otp-resend" disabled>
+            <span>Resend in </span>
+            <span class="otp-timer-count" id="otp-timer">60</span>
+            <span>s</span>
+          </button>
+        </div>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(()=>{
+  const form=document.getElementById('otp-form');
+  const inputs=form.querySelectorAll('.otp-input-field');
+  const boxesContainer=document.getElementById('otp-boxes');
+  const errorEl=document.getElementById('otp-error');
+  const submitBtn=document.getElementById('otp-submit');
+  const resendBtn=document.getElementById('otp-resend');
+  const timerEl=document.getElementById('otp-timer');
+  const finalTick=form.querySelector('.final-tick');
+
+  let resendTimer=60;
+  let resendInterval=null;
+
+  function startResendTimer(){
+    resendBtn.disabled=true;
+    resendTimer=60;
+    timerEl.textContent=resendTimer;
+    resendInterval=setInterval(()=>{
+      resendTimer--;
+      timerEl.textContent=resendTimer;
+      if(resendTimer<=0){
+        clearInterval(resendInterval);
+        resendBtn.disabled=false;
+        resendBtn.innerHTML='<span>Resend code</span>';
+      }
+    },1000);
+  }
+
+  inputs.forEach((input,index)=>{
+    input.addEventListener('input',(e)=>{
+      const value=e.target.value;
+      if(!/^\d$/.test(value)){
+        e.target.value='';
+        return;
+      }
+      e.target.classList.add('is-filled');
+      const slot=e.target.closest('.otp-input-slot');
+      slot.classList.add('is-filled');
+      if(index<inputs.length-1){
+        inputs[index+1].focus();
+      }else{
+        checkAllFilled();
+      }
+    });
+    input.addEventListener('keydown',(e)=>{
+      if(e.key==='Backspace' && !e.target.value && index>0){
+        inputs[index-1].focus();
+      }
+    });
+    input.addEventListener('paste',(e)=>{
+      e.preventDefault();
+      const pasteData=e.clipboardData.getData('text');
+      if(/^\d{6}$/.test(pasteData)){
+        pasteData.split('').forEach((digit,i)=>{
+          if(inputs[i]){
+            inputs[i].value=digit;
+            inputs[i].classList.add('is-filled');
+            inputs[i].closest('.otp-input-slot').classList.add('is-filled');
+          }
+        });
+        checkAllFilled();
+      }
+    });
+  });
+
+  function checkAllFilled(){
+    const allFilled=Array.from(inputs).every(i=>i.value.length===1);
+    if(allFilled){
+      boxesContainer.classList.add('is-complete');
+      submitBtn.classList.add('is-verified');
+      submitBtn.querySelector('span').textContent='Verified';
+      finalTick.style.opacity='1';
+      finalTick.style.transform='translate(-50%,-50%) scale(1)';
+    }
+  }
+
+  form.addEventListener('submit',async(e)=>{
+    e.preventDefault();
+    const otp=Array.from(inputs).map(i=>i.value).join('');
+    if(otp.length!==6){
+      showError('Please enter the complete 6-digit code');
+      return;
+    }
+    submitBtn.disabled=true;
+    submitBtn.querySelector('span').textContent='Verifying...';
+    submitBtn.querySelector('.otp-spinner').hidden=false;
+
+    try{
+      const res=await fetch(form.action,{method:'POST',body:new FormData(form)});
+      if(res.redirected){
+        window.location.href=res.url;
+      }else if(res.ok){
+        boxesContainer.classList.add('is-complete');
+        submitBtn.classList.add('is-verified');
+        submitBtn.querySelector('span').textContent='Verified';
+        finalTick.style.opacity='1';
+        finalTick.style.transform='translate(-50%,-50%) scale(1)';
+        setTimeout(()=>window.location.href='{{ url_for("passenger.dashboard") }}',1500);
+      }else{
+        boxesContainer.classList.add('has-error');
+        showError('Invalid code. Please try again.');
+        submitBtn.disabled=false;
+        submitBtn.querySelector('span').textContent='Verify';
+        submitBtn.querySelector('.otp-spinner').hidden=true;
+        submitBtn.classList.remove('is-verified');
+        boxesContainer.classList.remove('is-complete');
+      }
+    }catch(err){
+      showError('Something went wrong. Please try again.');
+      submitBtn.disabled=false;
+      submitBtn.querySelector('span').textContent='Verify';
+      submitBtn.querySelector('.otp-spinner').hidden=true;
+    }
+  });
+
+  function showError(msg){
+    errorEl.textContent=msg;
+    errorEl.hidden=false;
+    boxesContainer.classList.add('has-error');
+    setTimeout(()=>{
+      boxesContainer.classList.remove('has-error');
+      errorEl.hidden=true;
+    },3000);
+  }
+
+  resendBtn.addEventListener('click',()=>{
+    startResendTimer();
+    fetch('{{ url_for("auth.resend_otp") }}',{method:'POST',headers:{'X-Requested-With':'XMLHttpRequest'}}).catch(()=>{});
+  });
+
+  startResendTimer();
+
+  inputs[0].focus();
+})();
+</script>
+{% endblock %}
