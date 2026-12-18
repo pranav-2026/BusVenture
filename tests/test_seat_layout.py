@@ -1391,20 +1391,22 @@ def test_book_return_trip_uses_seatmap_snapshot(app, client):
 import os as _os
 import tempfile as _tempfile
 
-_CONCURRENT_DB_PATH = _os.path.join(_tempfile.gettempdir(), 'kilo2',
-                                    'test_concurrent_b2.db')
-
-
-def _make_concurrent_app():
+def _make_concurrent_app(db_path):
     """Create a Flask app with a shared file-based SQLite database so threads
-    can contend on the same data (PostgreSQL-compatible locking patterns)."""
+    can contend on the same data (PostgreSQL-compatible locking patterns).
+    db_path must be a unique path for this test run.
+    """
     from app import create_app
     from app.extensions import db as _db
+    import os as _os
+
+    # Ensure parent directory exists
+    _os.makedirs(_os.path.dirname(db_path), exist_ok=True)
 
     class ConcurrentConfig:
         TESTING = True
         SECRET_KEY = 'test-secret-key-not-for-production'
-        SQLALCHEMY_DATABASE_URI = f'sqlite:///{_CONCURRENT_DB_PATH}'
+        SQLALCHEMY_DATABASE_URI = f'sqlite:///{db_path}'
         SQLALCHEMY_TRACK_MODIFICATIONS = False
         WTF_CSRF_ENABLED = False
 
@@ -1414,10 +1416,11 @@ def _make_concurrent_app():
     return app
 
 
-def _remove_concurrent_db():
+def _remove_concurrent_db(db_path):
+    import os as _os
     for suffix in ('', '-wal', '-shm'):
         try:
-            _os.remove(_CONCURRENT_DB_PATH + suffix)
+            _os.remove(db_path + suffix)
         except FileNotFoundError:
             pass
 
@@ -1428,8 +1431,12 @@ def test_concurrent_ensure_seat_map_single_snapshot():
     Snapshot content must match the active geometry layout."""
     from app.routes import ensure_seat_map
     from app.models import SeatMap as SM
-    _remove_concurrent_db()
-    app = _make_concurrent_app()
+    import tempfile as _tempfile
+    import os as _os
+    db_path = _os.path.join(_tempfile.gettempdir(),
+                            f'test_concurrent_b2_snapshot_{_os.getpid()}_{threading.get_ident()}.db')
+    _remove_concurrent_db(db_path)
+    app = _make_concurrent_app(db_path)
     results = []
     errors = []
 
@@ -1480,7 +1487,7 @@ def test_concurrent_ensure_seat_map_single_snapshot():
         t.start()
     for t in threads:
         t.join()
-    _remove_concurrent_db()
+    _remove_concurrent_db(db_path)
     assert not errors, f'errors: {errors}'
     assert len(set(results)) == 1, f'expected exactly one snapshot, got {set(results)}'
     # Snapshot content must match the geometry layout (1A, 1B)
@@ -1501,8 +1508,12 @@ def test_concurrent_layout_saves_serialized():
     (bus row lock prevents conflicting writes). Both versioned saves succeed,
     but the final active layout is deterministic (the last commit wins)."""
     from app.models import GeometryLayout as GL
-    _remove_concurrent_db()
-    app = _make_concurrent_app()
+    import tempfile as _tempfile
+    import os as _os
+    db_path = _os.path.join(_tempfile.gettempdir(),
+                            f'test_concurrent_b2_layout_{_os.getpid()}_{threading.get_ident()}.db')
+    _remove_concurrent_db(db_path)
+    app = _make_concurrent_app(db_path)
     results = []
 
     with app.app_context():
@@ -1558,7 +1569,7 @@ def test_concurrent_layout_saves_serialized():
         t.start()
     for t in threads:
         t.join()
-    _remove_concurrent_db()
+    _remove_concurrent_db(db_path)
     assert len(results) == 2, f'expected 2 results, got {results}'
     # Both saves should succeed (versioned, no conflict between them);
     # the bus lock serializes them so neither corrupts the other.
@@ -1590,8 +1601,12 @@ def test_layout_save_and_first_booking_race():
     """
     from app.routes import ensure_seat_map, valid_seats
     from app.models import SeatMap as SM, GeometryLayout as GL
-    _remove_concurrent_db()
-    app = _make_concurrent_app()
+    import tempfile as _tempfile
+    import os as _os
+    db_path = _os.path.join(_tempfile.gettempdir(),
+                            f'test_concurrent_b2_race_{_os.getpid()}_{threading.get_ident()}.db')
+    _remove_concurrent_db(db_path)
+    app = _make_concurrent_app(db_path)
     race_results = []
 
     with app.app_context():
@@ -1681,7 +1696,7 @@ def test_layout_save_and_first_booking_race():
         t.start()
     for t in threads:
         t.join()
-    _remove_concurrent_db()
+    _remove_concurrent_db(db_path)
     assert len(race_results) == 2, f'expected 2 results, got {race_results}'
     errs = [r for r in race_results if 'error' in r[0]]
     assert not errs, f'unexpected errors: {errs}'
