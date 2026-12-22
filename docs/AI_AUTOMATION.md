@@ -24,7 +24,7 @@ Copilot Free usage is limited. Do not upgrade or enable billing for BusVenture.
 1. Create a second fine-grained personal access token, restricted to only this repository.
 2. Grant Repository permissions → Contents: Read and write and Workflows: Read and write.
 3. Add it as GH_AW_GITHUB_TOKEN.
-4. This token is used only by the trusted compiler workflow. It is not passed to the AI roadmap agent.
+4. This token is used by the trusted compiler workflow and an isolated safe-output step to push an empty commit that allows CI to run on agent-created PRs. It is not passed to the AI roadmap agent.
 
 Never paste tokens into source files, issues, comments, chat messages or logs.
 
