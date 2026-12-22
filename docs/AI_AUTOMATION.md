@@ -6,17 +6,27 @@ BusVenture uses GitHub Agentic Workflows for AI-assisted issue triage, bounded i
 
 The workflow sources are Markdown files in `.github/workflows/*.md`. The pinned GitHub Agentic Workflows compiler validates them and generates executable `*.lock.yml` files. Do not hand-edit generated lock files.
 
-## One-time AI setup
+## One-time setup: two separate secrets
 
-This is a personal GitHub repository. Organization-billed Copilot inference via `copilot-requests: write` is not available here. The workflows therefore use a fine-grained personal access token for Copilot inference.
+This is a personal GitHub repository, so organization-billed Copilot inference is not available. The workflows use a personal Copilot token. A second, separate token is used only to commit the generated workflow lock files.
 
-1. Confirm that GitHub Copilot is enabled on your account and that you have remaining agent usage. Copilot Free usage is limited; do not upgrade or enable billing for this project.
-2. Create a fine-grained personal access token from your GitHub account. Set the resource owner to your personal account and grant **Account permissions → Copilot Requests: Read**. Do not grant repository write access to this token.
+### 1. Copilot inference token
+
+1. Confirm GitHub Copilot is enabled on your account and that you have remaining agent usage. Copilot Free usage is limited; do not upgrade or enable billing for this project.
+2. Create a fine-grained personal access token with the resource owner set to your personal account and **Account permissions → Copilot Requests: Read**. Do not grant repository write permissions to this token.
 3. In this repository, open **Settings → Secrets and variables → Actions → New repository secret**.
-4. Set the secret name to `COPILOT_GITHUB_TOKEN` and paste the token value.
-5. Never put the token in source files, issues, comments, chat messages or workflow logs.
+4. Set the secret name to `COPILOT_GITHUB_TOKEN`.
 
-The GitHub Actions token is separate: the agent itself receives read-only repository permissions. Validated safe-output jobs create comments and implementation pull requests with narrowly scoped write access.
+### 2. Workflow compiler write token
+
+1. Create a second fine-grained personal access token. Set the resource owner to your personal account and repository access to **Only select repositories → BusVenture**.
+2. Grant only **Repository permissions → Contents: Read and write** and **Workflows: Read and write**.
+3. Add it in **Settings → Secrets and variables → Actions** as `GH_AW_GITHUB_TOKEN`.
+4. This token is used only by the trusted compiler job to commit generated `.lock.yml` files. It is not passed to the AI implementation agent.
+
+Never paste either token into source files, issues, comments, chat messages or workflow logs. Do not send tokens to another person.
+
+After both secrets are present, open **Actions → Compile and validate AI workflows → Run workflow**, select `automation/phase-1` while the phase PR is open (or `main` after merge), and run it. The workflow strictly compiles the agentic sources, runs application checks, and commits the generated lock files to that branch.
 
 ## How to use the workflows
 
@@ -43,7 +53,7 @@ When a pull request is opened or updated, the review workflow examines the diff 
 
 ## Compilation and versioning
 
-`.github/workflows/agentic-compile.yml` installs the pinned `gh-aw` v1.5.0 compiler, runs strict compilation, re-runs application checks, and commits generated lock files to the same branch. The compiler action is pinned to its verified v1.5.0 commit.
+`.github/workflows/agentic-compile.yml` installs the pinned `gh-aw` v1.5.0 compiler, runs strict compilation, re-runs application checks, uploads generated lock files for seven days, and commits them to the same branch when `GH_AW_GITHUB_TOKEN` is configured. The compiler action is pinned to its verified v1.5.0 commit.
 
 After changing an agentic workflow's frontmatter, the compiler workflow regenerates the lock files. Changes to the Markdown instructions are also tracked in version control.
 
@@ -60,6 +70,8 @@ After changing an agentic workflow's frontmatter, the compiler workflow regenera
 
 ## Troubleshooting
 
-If an AI workflow fails at model authentication, check that `COPILOT_GITHUB_TOKEN` exists, is a fine-grained PAT with **Copilot Requests: Read**, belongs to an account with active Copilot access, and has not expired. Do not paste the token into an issue or support request.
+If an AI workflow fails at model authentication, check that `COPILOT_GITHUB_TOKEN` exists, is a fine-grained PAT with **Copilot Requests: Read**, belongs to an account with active Copilot access, and has not expired.
+
+If generated lock files are not committed, check that `GH_AW_GITHUB_TOKEN` exists and has **Contents: Read and write** and **Workflows: Read and write** for this repository. Never paste tokens into issues or support requests.
 
 If the compile workflow fails, open its GitHub Actions run and inspect the compiler diagnostics. Fix the Markdown source, not the generated lock file.
