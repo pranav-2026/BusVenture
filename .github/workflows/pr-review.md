@@ -4,8 +4,6 @@ labels: ["ai", "review"]
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-# The bootstrap PR introduces this workflow; its base branch cannot yet contain the source file.
-if: github.event.pull_request.head.ref != 'automation/phase-1'
 permissions:
   contents: read
   pull-requests: read
