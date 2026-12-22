@@ -1,55 +1,63 @@
 # BusVenture AI Team and Workflow Roles
 
-BusVenture uses event-driven GitHub automation. The roles below are implemented as separate, narrowly scoped workflows. They may use the same configured Copilot engine; separate workflows do not imply separate model subscriptions or independent human reviewers.
+BusVenture uses scheduled GitHub Agentic Workflows and deterministic GitHub Actions. Separate workflow roles may use the same configured Copilot entitlement; they are not separate paid subscriptions or independent human reviewers.
 
-## 1. Product and issue triage
-**Trigger:** issue opened, reopened or edited.
+## 1. Autonomous roadmap product engineer
+**Trigger:** Daily schedule at 04:00 India Standard Time; no user-created issue or slash command required.
 
-**Responsibilities:** classify the request, estimate priority, identify missing information and propose acceptance criteria.
+**Responsibilities:** read the product documents and roadmap, inspect actual implementation, select the next unfinished dependency-ready objective, plan, implement one bounded vertical slice, add tests, run QA and open a PR.
 
-**Authority:** read issue and repository context; post one triage comment. No code changes, assignments, issue closure or production access.
+**Authority:** read-only repository access during agent execution; changes submitted through constrained PR safe output. No direct main push, approval, merge or deployment. Stops competing work while a product PR awaits human review.
 
-## 2. Implementation worker
-**Trigger:** repository owner comments `/agent implement` on a non-PR issue.
+## 2. Product/issue triage
+**Trigger:** Issue opened, reopened or edited.
 
-**Responsibilities:** inspect the codebase, implement one bounded task, add tests, run available checks and open one pull request.
+**Responsibilities:** classify requests, estimate priority, identify missing details and propose acceptance criteria.
 
-**Authority:** read-only repository token during agent execution; code changes are submitted through the workflow's constrained pull-request safe output. Protected files fall back to a human review issue. No merge or deployment.
+**Authority:** read issue/repository context and post a triage comment. No code changes, assignments or issue closure.
 
-## 3. Quality reviewer
-**Trigger:** pull request opened, reopened, marked ready or updated.
+## 3. Optional issue implementation worker
+**Trigger:** Repository owner comments /agent implement on a non-PR issue.
 
-**Responsibilities:** review correctness, security, data integrity, tests and maintainability; post actionable inline comments and one consolidated review.
+**Responsibilities:** implement a bounded issue task, add tests and open a PR.
 
-**Authority:** read-only; may submit COMMENT only. It cannot approve, request changes, push code or merge.
+**Authority:** optional manual fallback only. It is not needed for autonomous roadmap development. No merge or deployment.
 
-## 4. Deterministic CI and security checks
-**Trigger:** pull request, main-branch push or scheduled scan.
+## 4. Quality reviewer
+**Trigger:** Pull request opened, reopened, marked ready or updated.
 
-**Responsibilities:** typecheck, test, build, npm audit and CodeQL analysis.
+**Responsibilities:** review correctness, security, data integrity, tests and maintainability; post actionable findings.
+
+**Authority:** read-only; COMMENT only. It cannot approve, request changes, push code or merge. Its review is advisory.
+
+## 5. Deterministic CI and security checks
+**Trigger:** Pull request, main-branch push or scheduled scan.
+
+**Responsibilities:** typecheck, tests, build, npm audit and CodeQL analysis.
 
 **Authority:** checks only; no application secrets or production access.
 
-## 5. Dependency maintenance
-**Trigger:** weekly Dependabot schedule.
+## 6. Dependency maintenance
+**Trigger:** Weekly Dependabot schedule.
 
-**Responsibilities:** propose grouped npm and GitHub Actions dependency updates as pull requests.
+**Responsibilities:** propose grouped npm and GitHub Actions dependency updates as PRs.
 
 **Authority:** proposes updates; does not auto-merge them.
 
-## Workflow lifecycle
-1. A task is recorded as a GitHub issue with observable acceptance criteria.
-2. Triage comments identify category, priority and missing details.
-3. The repository owner starts implementation by commenting `/agent implement`.
-4. The worker opens a pull request with tests and a change report.
-5. CI, npm audit, CodeQL and AI review run against the pull request.
-6. Defects are corrected in follow-up commits; checks run again.
-7. A human reviews and merges the development change. Production remains separately approval-gated.
+## Autonomous lifecycle
+1. The daily roadmap agent wakes automatically.
+2. It reads the roadmap and product documents, inspects code and open PRs, and chooses the next unfinished objective.
+3. It implements one bounded increment, tests it and opens a PR.
+4. CI, dependency audit, CodeQL and advisory AI review run.
+5. The agent pauses competing product work until the human reviews/merges or closes the PR.
+6. After the PR is merged, the next scheduled run continues from the updated roadmap/code.
+7. Production deployment remains separately approval-gated.
 
 ## Cost and trust boundaries
-- Copilot inference uses the repository's `COPILOT_GITHUB_TOKEN` secret in this personal repository.
-- Copilot Free has limited agent usage; usage can be exhausted. This setup does not purchase credits or enable billing.
-- Agentic workflows run in GitHub Actions and consume the repository's available Actions quota.
-- Issue/PR content and source code are untrusted prompt inputs.
+- Copilot inference uses the repository's COPILOT_GITHUB_TOKEN secret in this personal repository.
+- Copilot Free inference/agent usage is limited and may be exhausted. No paid upgrade or billing is authorized.
+- GitHub Actions minutes and concurrency are subject to account/repository quotas.
+- No workflow can guarantee uninterrupted free execution.
+- Agentic workflows run with least privilege. Issue/PR content and source code are untrusted.
 - No agent can access production secrets, production databases or payment credentials.
 - AI review is advisory, not proof of correctness or a replacement for human review.
