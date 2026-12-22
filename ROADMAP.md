@@ -2,9 +2,11 @@
 
 ## Phase 0 — Foundation
 - Establish repository governance, product scope, architecture and security baseline.
-- Add a maintainable workspace and baseline CI after stack compatibility is verified.
-- Define environment and secret boundaries.
-- Exit criteria: docs reviewed, reproducible build skeleton, CI checks that genuinely run.
+- Add the React + TypeScript application shell and documented developer workflow.
+- Pin direct dependencies and commit a generated npm lockfile.
+- Add GitHub Actions for typecheck, tests and production build.
+- Define environment, secret, staging and production boundaries.
+- Exit criteria: foundation documents present, app builds, tests pass, lockfile is committed and CI is green.
 
 ## Phase 1 — Platform foundation
 - Build responsive application shell and shared design system.
