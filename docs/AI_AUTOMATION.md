@@ -26,7 +26,7 @@ This is a personal GitHub repository, so organization-billed Copilot inference i
 
 Never paste either token into source files, issues, comments, chat messages or workflow logs. Do not send tokens to another person.
 
-After both secrets are present, open **Actions → Compile and validate AI workflows → Run workflow**, select `automation/phase-1` while the phase PR is open (or `main` after merge), and run it. The workflow strictly compiles the agentic sources, runs application checks, and commits the generated lock files to that branch.
+After both secrets are present, open **Actions → Compile and validate AI workflows → Run workflow**, select `automation/phase-1` while the phase PR is open (or `main` after merge), and run it. The workflow strictly compiles the agentic sources, refreshes the npm lockfile, runs application and dependency checks, and commits generated workflow lock files to that branch.
 
 ## How to use the workflows
 
@@ -51,9 +51,11 @@ When a pull request is opened or updated, the review workflow examines the diff 
 - CodeQL: scheduled and pull-request static security analysis.
 - Dependabot: weekly grouped npm and GitHub Actions update proposals.
 
+The starter's vulnerable development packages were upgraded to Vite 6.4.6, Vitest 5.1.2 and jsdom 31.3.0. The final dependency audit passed after the lockfile refresh.
+
 ## Compilation and versioning
 
-`.github/workflows/agentic-compile.yml` installs the pinned `gh-aw` v1.5.0 compiler, runs strict compilation, re-runs application checks, uploads generated lock files for seven days, and commits them to the same branch when `GH_AW_GITHUB_TOKEN` is configured. The compiler action is pinned to its verified v1.5.0 commit.
+`.github/workflows/agentic-compile.yml` installs the pinned `gh-aw` v1.5.0 compiler, runs strict compilation, refreshes the npm lockfile, re-runs typecheck/tests/build/npm audit, uploads generated workflow lock files for seven days, and commits them to the same branch when `GH_AW_GITHUB_TOKEN` is configured. The compiler action is pinned to its verified v1.5.0 commit.
 
 After changing an agentic workflow's frontmatter, the compiler workflow regenerates the lock files. Changes to the Markdown instructions are also tracked in version control.
 
