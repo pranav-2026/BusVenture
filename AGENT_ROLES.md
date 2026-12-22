@@ -30,7 +30,14 @@ BusVenture uses scheduled GitHub Agentic Workflows and deterministic GitHub Acti
 
 **Authority:** read-only; COMMENT only. It cannot approve, request changes, push code or merge. Its review is advisory.
 
-## 5. Deterministic CI and security checks
+## 5. Autonomous PR correction and QA follow-through
+**Trigger:** An AI review is submitted or CI, dependency audit or CodeQL completes with failure.
+
+**Responsibilities:** identify the matching roadmap-agent PR, verify actionable review findings or failing checks, fix only confirmed defects, add regression tests, rerun checks and push a correction to the same PR.
+
+**Authority:** constrained push-to-pull-request-branch safe output, limited to PRs titled with the [roadmap-agent] prefix. No new PR for a correction, no merge or deployment. It does nothing when there are no actionable findings.
+
+## 6. Deterministic CI and security checks
 **Trigger:** Pull request, main-branch push or scheduled scan.
 
 **Responsibilities:** typecheck, tests, build, npm audit and CodeQL analysis.
