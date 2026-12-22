@@ -7,6 +7,7 @@ on:
   workflow_run:
     workflows: ["CI", "Dependency Audit", "CodeQL Security Analysis"]
     types: [completed]
+    branches: ["roadmap-agent/**"]
 if: github.event_name == 'pull_request_review' && github.event.review.state == 'commented' || github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure'
 permissions:
   contents: read
