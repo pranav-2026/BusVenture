@@ -19,6 +19,7 @@ tools:
 safe-outputs:
   create-pull-request:
     title-prefix: "[roadmap-agent] "
+    branch-prefix: "roadmap-agent/"
     protected-files: fallback-to-issue
     github-token-for-extra-empty-commit: ${{ secrets.GH_AW_GITHUB_TOKEN }}
   add-comment:
@@ -48,7 +49,7 @@ This workflow runs daily at 22:30 UTC (04:00 India Standard Time). Operate only 
 3. Implement one complete, bounded vertical slice. Do not attempt an entire phase in one run.
 4. Add unit, integration and security tests. For data changes, include versioned migrations and migration tests.
 5. Update affected product and technical documentation.
-6. Run npm ci, npm run typecheck, npm test, npm run build and relevant additional checks. Report exact results; never claim checks passed if they did not run.
+6. Run npm ci, npm run typecheck, npm test, npm run build and relevant additional checks. Report exact results and only mark a check as passed after observing its successful exit.
 7. Review the full diff for secrets, unsafe dependencies, authorization gaps, data-loss risks and unrelated changes.
 8. Create one PR with roadmap references, acceptance criteria, implementation summary, tests, data/security impact and known limitations.
 
