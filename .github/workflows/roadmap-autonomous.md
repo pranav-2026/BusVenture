@@ -20,6 +20,7 @@ safe-outputs:
   create-pull-request:
     title-prefix: "[roadmap-agent] "
     protected-files: fallback-to-issue
+    github-token-for-extra-empty-commit: ${{ secrets.GH_AW_GITHUB_TOKEN }}
   add-comment:
     max: 1
 ---
