@@ -47,7 +47,7 @@ When a pull request is opened or updated, the review workflow examines the diff 
 
 ### Deterministic checks
 - CI: TypeScript typecheck, automated tests and production build.
-- Dependency Review: checks dependency changes on pull requests.
+- Dependency Audit: `npm audit --audit-level=high` checks the locked npm dependency tree without requiring GitHub's dependency graph feature.
 - CodeQL: scheduled and pull-request static security analysis.
 - Dependabot: weekly grouped npm and GitHub Actions update proposals.
 
