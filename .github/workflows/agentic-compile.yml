@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: agentic-compile-${{ github.ref }}
@@ -66,10 +66,16 @@ jobs:
           retention-days: 7
 
       - name: Commit updated npm lockfile
+        env:
+          GH_AW_GITHUB_TOKEN: ${{ secrets.GH_AW_GITHUB_TOKEN }}
         shell: bash
         run: |
           if [ -z "$(git status --porcelain -- package-lock.json)" ]; then
             echo "npm lockfile is already current."
+            exit 0
+          fi
+          if [ -z "$GH_AW_GITHUB_TOKEN" ]; then
+            echo "::notice::Validation passed, but npm lockfile changes were not committed. Add GH_AW_GITHUB_TOKEN and rerun this workflow."
             exit 0
           fi
           git config user.name "github-actions[bot]"
