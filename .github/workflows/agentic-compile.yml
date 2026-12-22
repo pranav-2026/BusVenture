@@ -46,7 +46,7 @@ jobs:
       - name: Commit generated workflow lock files
         shell: bash
         run: |
-          if git diff --quiet -- .github/workflows/*.lock.yml; then
+          if [ -z "$(git status --porcelain -- .github/workflows/*.lock.yml)" ]; then
             echo "Agentic workflow lock files are already current."
             exit 0
           fi
