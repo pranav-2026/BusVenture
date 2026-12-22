@@ -26,6 +26,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          token: ${{ secrets.GH_AW_GITHUB_TOKEN || github.token }}
           persist-credentials: true
 
       - name: Install pinned GitHub Agentic Workflows CLI
@@ -43,11 +44,25 @@ jobs:
           npm test
           npm run build
 
+      - name: Upload generated lock files for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: busventure-agentic-workflow-lockfiles
+          path: .github/workflows/*.lock.yml
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Commit generated workflow lock files
+        env:
+          GH_AW_GITHUB_TOKEN: ${{ secrets.GH_AW_GITHUB_TOKEN }}
         shell: bash
         run: |
           if [ -z "$(git status --porcelain -- .github/workflows/*.lock.yml)" ]; then
             echo "Agentic workflow lock files are already current."
+            exit 0
+          fi
+          if [ -z "$GH_AW_GITHUB_TOKEN" ]; then
+            echo "::notice::Strict compilation passed, but lock files were not committed. Add GH_AW_GITHUB_TOKEN with Contents: write and Workflows: write, then rerun this workflow."
             exit 0
           fi
           git config user.name "github-actions[bot]"
