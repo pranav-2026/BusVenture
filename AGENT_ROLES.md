@@ -44,7 +44,7 @@ BusVenture uses scheduled GitHub Agentic Workflows and deterministic GitHub Acti
 
 **Authority:** checks only; no application secrets or production access.
 
-## 6. Dependency maintenance
+## 7. Dependency maintenance
 **Trigger:** Weekly Dependabot schedule.
 
 **Responsibilities:** propose grouped npm and GitHub Actions dependency updates as PRs.
@@ -56,8 +56,9 @@ BusVenture uses scheduled GitHub Agentic Workflows and deterministic GitHub Acti
 2. It reads the roadmap and product documents, inspects code and open PRs, and chooses the next unfinished objective.
 3. It implements one bounded increment, tests it and opens a PR.
 4. CI, dependency audit, CodeQL and advisory AI review run.
-5. The agent pauses competing product work until the human reviews/merges or closes the PR.
-6. After the PR is merged, the next scheduled run continues from the updated roadmap/code.
+5. The correction agent fixes verified review findings and CI/security failures on the same roadmap-agent PR.
+6. The roadmap agent pauses competing product work until the human reviews/merges or closes the PR.
+7. After the PR is merged, the next scheduled run continues from the updated roadmap/code.
 7. Production deployment remains separately approval-gated.
 
 ## Cost and trust boundaries
