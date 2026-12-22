@@ -1,0 +1,2 @@
+# Generated GitHub Agentic Workflows lock files are compiler output.
+.github/workflows/*.lock.yml linguist-generated=true

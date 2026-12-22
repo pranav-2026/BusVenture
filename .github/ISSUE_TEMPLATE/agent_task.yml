@@ -1,0 +1,40 @@
+name: AI-ready development task
+description: A bounded BusVenture task suitable for an AI implementation attempt
+title: "[Task]: "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this for a specific development task. The AI worker will only start when the repository owner comments `/agent implement`.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or desired outcome
+      description: What should change, and why?
+      placeholder: Describe one bounded task.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: List observable conditions that prove the task is complete.
+    validations:
+      required: true
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Constraints and affected areas
+      description: Mention relevant screens, APIs, roles, data, or compatibility requirements.
+    validations:
+      required: false
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety confirmation
+      options:
+        - label: This task does not require production access, real payments, paid services, or sharing secrets.
+          required: true
+        - label: I have not included real passenger data, passwords, tokens, or payment details.
+          required: true

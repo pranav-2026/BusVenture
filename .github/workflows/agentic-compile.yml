@@ -1,0 +1,108 @@
+name: Compile and validate AI workflows
+
+on:
+  push:
+    branches:
+      - main
+      - automation/phase-1
+    paths:
+      - ".github/workflows/*.md"
+      - ".github/workflows/agentic-compile.yml"
+      - "package.json"
+      - "package-lock.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agentic-compile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          token: ${{ secrets.GH_AW_GITHUB_TOKEN || github.token }}
+          persist-credentials: true
+
+      - name: Install pinned GitHub Agentic Workflows CLI
+        uses: github/gh-aw/actions/setup-cli@489a0756b81b26fc1587b31faefed68ed027fc3d
+        with:
+          version: v1.5.0
+
+      - name: Compile and strictly validate agentic workflows
+        run: gh aw compile --strict
+
+      - name: Refresh npm lockfile from pinned manifest
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build production assets
+        run: npm run build
+
+      - name: Audit dependency advisories
+        run: npm audit --audit-level=high
+
+      - name: Upload generated agentic workflow lock files
+        uses: actions/upload-artifact@v4
+        with:
+          name: busventure-agentic-workflow-lockfiles
+          path: .github/workflows/*.lock.yml
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Commit updated npm lockfile
+        env:
+          GH_AW_GITHUB_TOKEN: ${{ secrets.GH_AW_GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          if [ -z "$(git status --porcelain -- package-lock.json)" ]; then
+            echo "npm lockfile is already current."
+            exit 0
+          fi
+          if [ -z "$GH_AW_GITHUB_TOKEN" ]; then
+            echo "::notice::Validation passed, but npm lockfile changes were not committed. Add GH_AW_GITHUB_TOKEN and rerun this workflow."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "build: refresh npm dependency lockfile"
+          git fetch origin "${GITHUB_REF_NAME}"
+          git rebase "origin/${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
+      - name: Commit generated workflow lock files
+        env:
+          GH_AW_GITHUB_TOKEN: ${{ secrets.GH_AW_GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          if [ -z "$(git status --porcelain -- .github/workflows/*.lock.yml)" ]; then
+            echo "Agentic workflow lock files are already current."
+            exit 0
+          fi
+          if [ -z "$GH_AW_GITHUB_TOKEN" ]; then
+            echo "::notice::Strict compilation passed, but generated workflow lock files were not committed. Add GH_AW_GITHUB_TOKEN with Contents: write and Workflows: write, then rerun this workflow."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/workflows/*.lock.yml
+          git commit -m "build: compile GitHub agentic workflows"
+          git fetch origin "${GITHUB_REF_NAME}"
+          git rebase "origin/${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
