@@ -26,7 +26,7 @@ This is a personal GitHub repository, so organization-billed Copilot inference i
 
 Never paste either token into source files, issues, comments, chat messages or workflow logs. Do not send tokens to another person.
 
-After both secrets are present, a new push to `automation/phase-1` automatically starts the compiler workflow (the workflow file is not yet on the default branch, so GitHub may not show a manual **Run workflow** button). The workflow strictly compiles the agentic sources, refreshes the npm lockfile, runs application and dependency checks, and commits generated lock files to that branch. Once this PR is merged, manual dispatch is available from the default branch.
+After both secrets are present, a new push to `automation/phase-1` automatically starts the compiler workflow (the workflow file is not yet on the default branch, so GitHub may not show a manual **Run workflow** button). The workflow strictly compiles the agentic sources, refreshes the npm lockfile, runs application and dependency checks, and commits generated lock files to that branch. Once this PR is merged, manual dispatch is available from the default branch. The initial Phase 1 PR skips its own AI review because the reviewer source file is not present on the base branch yet; subsequent pull requests will be reviewed automatically after activation.
 
 ## How to use the workflows
 
