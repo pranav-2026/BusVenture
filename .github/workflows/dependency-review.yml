@@ -1,4 +1,4 @@
-name: Dependency Review
+name: Dependency Audit
 
 on:
   pull_request:
@@ -8,15 +8,23 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: dependency-audit-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  dependency-review:
-    name: Review dependency changes
+  audit:
+    name: Audit locked npm dependencies
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    timeout-minutes: 10
     steps:
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Review dependency changes
-        uses: actions/dependency-review-action@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          fail-on-severity: high
+          node-version: 22
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Check dependency advisories
+        run: npm audit --audit-level=high
