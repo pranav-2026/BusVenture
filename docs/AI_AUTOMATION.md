@@ -8,7 +8,7 @@ The workflow sources are Markdown files in `.github/workflows/*.md`. The pinned 
 
 ## One-time setup: two separate secrets
 
-This is a personal GitHub repository, so organization-billed Copilot inference is not available. The workflows use a personal Copilot token. A second, separate token is used only to commit the generated workflow lock files.
+This is a personal GitHub repository, so organization-billed Copilot inference is not available. The workflows use a personal Copilot token. A second, separate token is used only to commit the generated workflow and npm lock files.
 
 ### 1. Copilot inference token
 
@@ -22,11 +22,11 @@ This is a personal GitHub repository, so organization-billed Copilot inference i
 1. Create a second fine-grained personal access token. Set the resource owner to your personal account and repository access to **Only select repositories → BusVenture**.
 2. Grant only **Repository permissions → Contents: Read and write** and **Workflows: Read and write**.
 3. Add it in **Settings → Secrets and variables → Actions** as `GH_AW_GITHUB_TOKEN`.
-4. This token is used only by the trusted compiler job to commit generated `.lock.yml` files. It is not passed to the AI implementation agent.
+4. This token is used only by the trusted compiler job to commit generated npm and agentic workflow lock files. It is not passed to the AI implementation agent.
 
 Never paste either token into source files, issues, comments, chat messages or workflow logs. Do not send tokens to another person.
 
-After both secrets are present, open **Actions → Compile and validate AI workflows → Run workflow**, select `automation/phase-1` while the phase PR is open (or `main` after merge), and run it. The workflow strictly compiles the agentic sources, refreshes the npm lockfile, runs application and dependency checks, and commits generated workflow lock files to that branch.
+After both secrets are present, open **Actions → Compile and validate AI workflows → Run workflow**, select `automation/phase-1` while the phase PR is open (or `main` after merge), and run it. The workflow strictly compiles the agentic sources, refreshes the npm lockfile, runs application and dependency checks, and commits generated lock files to that branch.
 
 ## How to use the workflows
 
@@ -55,7 +55,7 @@ The starter's vulnerable development packages were upgraded to Vite 6.4.6, Vites
 
 ## Compilation and versioning
 
-`.github/workflows/agentic-compile.yml` installs the pinned `gh-aw` v1.5.0 compiler, runs strict compilation, refreshes the npm lockfile, re-runs typecheck/tests/build/npm audit, uploads generated workflow lock files for seven days, and commits them to the same branch when `GH_AW_GITHUB_TOKEN` is configured. The compiler action is pinned to its verified v1.5.0 commit.
+`.github/workflows/agentic-compile.yml` installs the pinned `gh-aw` v1.5.0 compiler, runs strict compilation, refreshes the npm lockfile, re-runs typecheck/tests/build/npm audit, uploads generated workflow lock files for seven days, and commits lock files to the same branch when `GH_AW_GITHUB_TOKEN` is configured. The compiler action is pinned to its verified v1.5.0 commit.
 
 After changing an agentic workflow's frontmatter, the compiler workflow regenerates the lock files. Changes to the Markdown instructions are also tracked in version control.
 
