@@ -26,7 +26,7 @@ BusVenture uses event-driven GitHub automation. The roles below are implemented 
 ## 4. Deterministic CI and security checks
 **Trigger:** pull request, main-branch push or scheduled scan.
 
-**Responsibilities:** typecheck, test, build, dependency review and CodeQL analysis.
+**Responsibilities:** typecheck, test, build, npm audit and CodeQL analysis.
 
 **Authority:** checks only; no application secrets or production access.
 
@@ -42,7 +42,7 @@ BusVenture uses event-driven GitHub automation. The roles below are implemented 
 2. Triage comments identify category, priority and missing details.
 3. The repository owner starts implementation by commenting `/agent implement`.
 4. The worker opens a pull request with tests and a change report.
-5. CI, dependency review and AI review run against the pull request.
+5. CI, npm audit, CodeQL and AI review run against the pull request.
 6. Defects are corrected in follow-up commits; checks run again.
 7. A human reviews and merges the development change. Production remains separately approval-gated.
 
