@@ -7,10 +7,12 @@ on:
 permissions:
   contents: read
   pull-requests: read
-  copilot-requests: none
+  copilot-requests: write
 engine: copilot
 max-turns: 10
 safe-outputs:
+  threat-detection:
+    report-as-issue: false
   create-pull-request-review-comment:
     max: 8
   submit-pull-request-review:
