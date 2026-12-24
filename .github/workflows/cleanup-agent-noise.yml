@@ -1,0 +1,73 @@
+name: Clean up legacy agent-workflow noise
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/issue-triage.lock.yml"
+      - ".github/workflows/pr-review.lock.yml"
+
+permissions:
+  issues: write
+
+concurrency:
+  group: cleanup-legacy-agent-workflow-noise
+  cancel-in-progress: false
+
+jobs:
+  close-generated-reports:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    steps:
+      - name: Close only verified GitHub Agentic Workflows reports
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const candidates = [];
+
+            for (let page = 1; ; page += 1) {
+              const { data } = await github.rest.issues.listForRepo({
+                owner,
+                repo,
+                state: "open",
+                per_page: 100,
+                page
+              });
+              candidates.push(...data.filter(issue => !issue.pull_request));
+              if (data.length < 100) break;
+            }
+
+            const generated = candidates.filter(issue => {
+              if (!issue.title?.startsWith("[aw]")) return false;
+              const body = issue.body || "";
+              return body.includes("gh-aw-threat-engine-error") ||
+                body.includes("gh-aw-workflow-id:") ||
+                (issue.title === "[aw] Detection Runs" &&
+                 body.includes("This issue tracks all runs where threat detection flagged problems in agentic workflows"));
+            });
+
+            let closed = 0;
+            for (const issue of generated) {
+              await github.rest.issues.update({
+                owner,
+                repo,
+                issue_number: issue.number,
+                state: "closed",
+                state_reason: "completed"
+              });
+              closed += 1;
+            }
+
+            await core.summary
+              .addHeading("Legacy automation issue cleanup")
+              .addTable([
+                [{ data: "Result", header: true }, { data: "Count", header: true }],
+                ["Open issues inspected", String(candidates.length)],
+                ["Verified generated reports closed", String(closed)]
+              ])
+              .addText("Only [aw] issues carrying GitHub Agentic Workflows failure markers or the exact detection-tracker description were closed. Other issues were left untouched.")
+              .write();
