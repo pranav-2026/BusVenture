@@ -10,7 +10,7 @@ BusVenture uses scheduled GitHub Agentic Workflows and deterministic GitHub Acti
 **Authority:** read-only repository access during agent execution; changes submitted through constrained PR safe output. No direct main push, approval, merge or deployment. Stops competing work while a product PR awaits human review.
 
 ## 2. Product/issue triage
-**Trigger:** Issue opened, reopened or edited.
+**Trigger:** Issue opened or reopened; `[aw]` workflow-generated reports are excluded.
 
 **Responsibilities:** classify requests, estimate priority, identify missing details and propose acceptance criteria.
 
@@ -59,10 +59,10 @@ BusVenture uses scheduled GitHub Agentic Workflows and deterministic GitHub Acti
 5. The correction agent fixes verified review findings and CI/security failures on the same roadmap-agent PR.
 6. The roadmap agent pauses competing product work until the human reviews/merges or closes the PR.
 7. After the PR is merged, the next scheduled run continues from the updated roadmap/code.
-7. Production deployment remains separately approval-gated.
+8. Production deployment remains separately approval-gated.
 
 ## Cost and trust boundaries
-- Copilot inference uses the repository's COPILOT_GITHUB_TOKEN secret in this personal repository.
+- Copilot inference uses the built-in GitHub Actions token with `copilot-requests: write`; `GH_AW_GITHUB_TOKEN` is separate and reserved for trusted compiler and isolated safe-output writes.
 - Copilot Free inference/agent usage is limited and may be exhausted. No paid upgrade or billing is authorized.
 - GitHub Actions minutes and concurrency are subject to account/repository quotas.
 - No workflow can guarantee uninterrupted free execution.
