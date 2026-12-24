@@ -3,16 +3,20 @@ description: "Triage new BusVenture issues and ask for missing information."
 labels: ["ai", "triage"]
 on:
   issues:
-    types: [opened, reopened, edited]
+    types: [opened, reopened]
+if: github.event.issue.pull_request == null && !startsWith(github.event.issue.title, '[aw]')
 permissions:
   contents: read
   issues: read
-  copilot-requests: none
+  copilot-requests: write
 engine: copilot
 max-turns: 6
 safe-outputs:
   add-comment:
     max: 1
+  report-issues: false
+  threat-detection:
+    report-as-issue: false
 ---
 
 # BusVenture issue triage agent
