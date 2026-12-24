@@ -4,7 +4,7 @@
 
 BusVenture's primary development loop is a scheduled autonomous roadmap agent. It runs daily at 04:00 India Standard Time, reads the roadmap and product documents, inspects the actual codebase and open PRs, selects the next unfinished dependency-ready objective, implements one bounded increment, adds tests, runs QA and opens a PR. No human-created issue, slash command or manual workflow dispatch is required to start this loop.
 
-The workflow source is .github/workflows/roadmap-autonomous.md. GitHub Agentic Workflows compiles Markdown sources into generated .lock.yml files. Do not hand-edit generated lock files.
+The agentic workflow sources are `.github/workflows/roadmap-autonomous.md`, `.github/workflows/pr-review.md`, `.github/workflows/pr-autofix.md`, `.github/workflows/agent-implement.md` and `.github/workflows/issue-triage.md`. GitHub Agentic Workflows compiles each Markdown source into a generated `.lock.yml` file. Do not hand-edit generated lock files.
 
 ## One-time setup: repository write token
 
@@ -36,6 +36,8 @@ The existing owner-triggered /agent implement workflow remains only as an option
 When a PR is opened or updated, the AI reviewer checks correctness, security, data integrity, tests and maintainability. It is COMMENT-only and advisory; it cannot approve or merge. Deterministic CI, dependency audit and CodeQL provide independent checks. The autonomous worker must run its own tests before opening a PR and must report exact results.
 
 Issue triage runs only for newly opened or reopened user issues. It explicitly ignores `[aw]` workflow-generated reports, and automatic failure/detection issue reporting is suppressed to prevent recursive issue floods. Full failure diagnostics remain available in GitHub Actions run logs.
+
+The revised reviewer is active on the bootstrap PR itself (PR #7) as a validation run, so the bootstrap and subsequent PRs are reviewed. It is COMMENT-only and advisory; a clean review is not a substitute for human approval.
 
 ## Deterministic checks and maintenance
 

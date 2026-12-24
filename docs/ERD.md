@@ -21,6 +21,10 @@ erDiagram
   SEAT_LAYOUT_VERSION ||--o{ TRIP : snapshots
   TRIP ||--o{ SEAT_HOLD : has
   USER ||--o{ SEAT_HOLD : creates
+  TRIP ||--o{ TRIP_SEAT : offers
+  SEAT_DEFINITION ||--o{ TRIP_SEAT : inventory_of
+  SEAT_HOLD ||--o{ TRIP_SEAT : reserves
+  BOOKING ||--o{ TRIP_SEAT : occupies
   TRIP ||--o{ BOOKING : has
   USER ||--o{ BOOKING : places
   BOOKING ||--|{ BOOKING_SEAT : includes
@@ -104,6 +108,14 @@ erDiagram
     timestamptz expires_at
     string status
   }
+  TRIP_SEAT {
+    uuid trip_id PK,FK
+    uuid seat_definition_id PK,FK
+    string status
+    uuid hold_id FK
+    uuid booking_id FK
+    timestamptz updated_at
+  }
   BOOKING {
     uuid id PK
     string booking_reference UK
@@ -122,9 +134,10 @@ erDiagram
   PAYMENT {
     uuid id PK
     uuid booking_id FK
+    string provider
     string provider_reference
     string status
-    string idempotency_key UK
+    string idempotency_key
   }
   BOOKING_EVENT {
     uuid id PK
@@ -150,19 +163,23 @@ erDiagram
 - Seat label and grid position unique within a layout version.
 - Route stop order unique within a route.
 - Index trips by route, departure time and status.
-- Index active holds by trip, expiry and status.
-- Enforce database-level uniqueness for active confirmed inventory by (trip_id, seat identity). A dedicated trip-seat inventory table may be used to make this constraint robust.
-- Booking references and provider-scoped payment idempotency keys are unique.
+- Index SEAT_HOLD by trip, expiry and status.
+- Index TRIP_SEAT by status, hold_id and booking_id.
+- TRIP_SEAT is the authoritative seat inventory/lock table: one row per (trip, seat definition) in the trip's published layout version. Its primary key prevents double-booking at the row level; status transitions (AVAILABLE -> HELD -> BOOKED -> RELEASED) are atomic and audited. At most one of hold_id/booking_id is active per row.
+- Enforce database-level constraints for active inventory: a TRIP_SEAT row is HELD or BOOKED by at most one hold/booking, and a booking seat is unique per (booking_id, seat_definition_id). Application-only availability checks are insufficient; database constraints and transactions must enforce invariants.
+- Booking references are unique. Payment idempotency keys are unique per (provider, idempotency_key), and provider references are unique per (provider, provider_reference).
 - Use deliberate foreign-key delete behaviour; never cascade-delete confirmed booking history.
 
 ## 3. Booking transaction model
-1. Begin transaction and atomically lock/claim requested trip-seat inventory.
-2. Expire stale holds for the requested inventory.
-3. Verify trip is bookable and each seat belongs to the trip's exact published layout version.
-4. Verify no active confirmed booking or unexpired hold by another user.
-5. Create hold with server-generated expiry and idempotency key.
-6. Convert a valid hold to booking atomically.
-7. On expiry/cancellation, release inventory through an audited state transition.
+1. Begin transaction and lock/claim the TRIP_SEAT rows for the requested seats (`SELECT ... FOR UPDATE`).
+2. Expire stale holds: mark expired SEAT_HOLD rows RELEASED and their TRIP_SEAT rows AVAILABLE.
+3. Verify the trip is bookable and each TRIP_SEAT.seat_definition_id belongs to the trip's exact published layout version (join through SEAT_DEFINITION.layout_version_id).
+4. Verify each TRIP_SEAT row is AVAILABLE (not held by another hold or booked); return a conflict otherwise.
+5. Create the hold with server-generated expiry and idempotency key, and mark its TRIP_SEAT rows HELD with hold_id.
+6. Convert the valid hold to booking atomically: insert BOOKING/BOOKING_SEAT snapshots, mark TRIP_SEAT rows BOOKED with booking_id, and record the state transition.
+7. On expiry/cancellation, release inventory: mark the hold RELEASED, set its TRIP_SEAT rows AVAILABLE, and insert an audited state transition/BOOKING_EVENT.
+
+TRIP_SEAT is the source of truth for availability. SEAT_HOLD and BOOKING remain lifecycle records, and BOOKING_SEAT retains per-seat fare/label snapshots. A hold expiry or cancellation must release TRIP_SEAT rows atomically with the hold status update.
 
 Application-only availability checks are insufficient; database constraints and transactions must enforce invariants.
 
