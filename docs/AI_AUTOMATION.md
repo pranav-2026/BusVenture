@@ -45,7 +45,7 @@ The revised reviewer is active on the bootstrap PR itself (PR #7) as a validatio
 - Dependency Audit: npm audit --audit-level=high.
 - CodeQL: pull-request and scheduled static security analysis.
 - Dependabot: weekly grouped npm and GitHub Actions update proposals.
-- Agentic compiler: pinned gh-aw v1.5.0, strict validation and generated lock files. Copilot workflows pin the Copilot-supported `gpt-4.1` model, disable automatic routing, and declare same-provider `gpt-4o-mini` fallback for transient upstream errors. The runtime selector's eligible-provider list omitted Copilot, so unpinned `auto` selection failed even though Copilot's model catalogue was available.
+- Agentic compiler: pinned gh-aw v1.5.0, strict validation and generated lock files. Copilot workflows pin the Copilot-supported `gpt-4.1` model, disable automatic routing, and declare same-provider `gpt-4o-mini` fallback for transient upstream errors. The runtime selector's eligible-provider list omitted Copilot, so unpinned `auto` selection failed even though Copilot's model catalogue was available. The compiled locks now carry this exact model and fallback configuration.
 
 ## Free-tier limitations
 
