@@ -18,7 +18,7 @@ concurrency:
 jobs:
   close-generated-reports:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 90
     permissions:
       issues: write
     steps:
@@ -52,16 +52,43 @@ jobs:
                  body.includes("This issue tracks all runs where threat detection flagged problems in agentic workflows"));
             });
 
+            const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
             let closed = 0;
             for (const issue of generated) {
-              await github.rest.issues.update({
-                owner,
-                repo,
-                issue_number: issue.number,
-                state: "closed",
-                state_reason: "completed"
-              });
-              closed += 1;
+              let attempts = 0;
+              while (true) {
+                try {
+                  await github.rest.issues.update({
+                    owner,
+                    repo,
+                    issue_number: issue.number,
+                    state: "closed",
+                    state_reason: "completed"
+                  });
+                  closed += 1;
+                  break;
+                } catch (error) {
+                  const headers = error.response?.headers || {};
+                  const status = error.status || error.response?.status;
+                  const remaining = Number(headers["x-ratelimit-remaining"] || 0);
+                  const reset = Number(headers["x-ratelimit-reset"] || 0);
+                  const retryAfter = Number(headers["retry-after"] || 0);
+                  const rateLimited = status === 429 ||
+                    (status === 403 && (remaining === 0 || retryAfter > 0));
+                  if (!rateLimited || attempts >= 2) throw error;
+
+                  const waitMs = Math.max(
+                    retryAfter * 1000,
+                    reset * 1000 - Date.now() + 1000,
+                    10000
+                  );
+                  if (waitMs > 60 * 60 * 1000) throw error;
+                  core.warning(`GitHub API rate limit reached; pausing ${Math.ceil(waitMs / 1000)}s before continuing cleanup.`);
+                  await sleep(waitMs);
+                  attempts += 1;
+                }
+              }
+              await sleep(100);
             }
 
             await core.summary
