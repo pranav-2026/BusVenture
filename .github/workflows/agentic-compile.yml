@@ -80,11 +80,25 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          push_with_retry() {
+            local attempt=1
+            while [ "$attempt" -le 5 ]; do
+              git fetch origin "${GITHUB_REF_NAME}"
+              git rebase "origin/${GITHUB_REF_NAME}"
+              if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+                return 0
+              fi
+              echo "::warning::Branch advanced during compiler push (attempt ${attempt}/5); retrying after rebase."
+              sleep $((attempt * 2))
+              attempt=$((attempt + 1))
+            done
+            echo "::error::Could not push compiler output after five concurrent-update retries."
+            return 1
+          }
+
           git add package-lock.json
           git commit -m "build: refresh npm dependency lockfile"
-          git fetch origin "${GITHUB_REF_NAME}"
-          git rebase "origin/${GITHUB_REF_NAME}"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          push_with_retry
 
       - name: Commit generated workflow lock files
         env:
@@ -101,8 +115,22 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          push_with_retry() {
+            local attempt=1
+            while [ "$attempt" -le 5 ]; do
+              git fetch origin "${GITHUB_REF_NAME}"
+              git rebase "origin/${GITHUB_REF_NAME}"
+              if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+                return 0
+              fi
+              echo "::warning::Branch advanced during compiler push (attempt ${attempt}/5); retrying after rebase."
+              sleep $((attempt * 2))
+              attempt=$((attempt + 1))
+            done
+            echo "::error::Could not push compiler output after five concurrent-update retries."
+            return 1
+          }
+
           git add .github/workflows/*.lock.yml
           git commit -m "build: compile GitHub agentic workflows"
-          git fetch origin "${GITHUB_REF_NAME}"
-          git rebase "origin/${GITHUB_REF_NAME}"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          push_with_retry
