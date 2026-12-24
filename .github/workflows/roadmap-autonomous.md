@@ -10,6 +10,7 @@ permissions:
   pull-requests: read
   copilot-requests: write
 engine: copilot
+model: router/economy
 max-turns: 30
 timeout-minutes: 55
 tools:
