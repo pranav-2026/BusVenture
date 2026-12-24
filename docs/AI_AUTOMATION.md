@@ -6,28 +6,18 @@ BusVenture's primary development loop is a scheduled autonomous roadmap agent. I
 
 The workflow source is .github/workflows/roadmap-autonomous.md. GitHub Agentic Workflows compiles Markdown sources into generated .lock.yml files. Do not hand-edit generated lock files.
 
-## One-time setup: separate secrets
+## One-time setup: repository write token
 
-This personal GitHub repository uses a personal Copilot token for inference and a separate token only for committing generated workflow/npm lock files.
+Copilot inference uses the built-in GitHub Actions token. Every Copilot-powered workflow declares `copilot-requests: write`; no separate `COPILOT_GITHUB_TOKEN` secret or personal inference token is required.
 
-### 1. Copilot inference token
+The only required repository secret is `GH_AW_GITHUB_TOKEN`:
 
-1. Confirm GitHub Copilot is enabled and that the account has remaining eligible agent/inference usage.
-2. Create a fine-grained personal access token with Account permissions → Copilot Requests: Read.
-3. Do not grant repository write permissions to this token.
-4. Add it under repository Settings → Secrets and variables → Actions as COPILOT_GITHUB_TOKEN.
-5. Every Copilot-powered agent workflow must also declare `copilot-requests: write` in its workflow `permissions` block. This grants the workflow token permission to request Copilot inference; it is separate from the PAT's account-level Copilot Requests: Read permission.
-
-Copilot Free usage is limited. Do not upgrade or enable billing for BusVenture.
-
-### 2. Workflow compiler write token
-
-1. Create a second fine-grained personal access token, restricted to only this repository.
+1. Create a fine-grained personal access token restricted to this repository.
 2. Grant Repository permissions → Contents: Read and write and Workflows: Read and write.
-3. Add it as GH_AW_GITHUB_TOKEN.
-4. This token is used by the trusted compiler workflow and an isolated safe-output step to push an empty commit that allows CI to run on agent-created PRs. It is not passed to the AI roadmap agent.
+3. Add it under repository Settings → Secrets and variables → Actions as `GH_AW_GITHUB_TOKEN`.
+4. This token is used only by the trusted compiler workflow and isolated safe-output jobs to commit generated workflow/npm lock files and trigger CI on agent-created PRs. It is never passed to the AI agent.
 
-Never paste tokens into source files, issues, comments, chat messages or logs.
+Never paste tokens into source files, issues, comments, chat messages or logs. Do not grant the compiler token account-wide or production access.
 
 ## Autonomous roadmap development
 
