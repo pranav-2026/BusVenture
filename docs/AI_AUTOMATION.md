@@ -8,7 +8,7 @@ The agentic workflow sources are `.github/workflows/roadmap-autonomous.md`, `.gi
 
 ## One-time setup: repository write token
 
-Copilot inference uses the built-in GitHub Actions token. Every Copilot-powered workflow declares `copilot-requests: write`; no separate `COPILOT_GITHUB_TOKEN` secret or personal inference token is required. Each workflow explicitly uses the supported `router/economy` profile instead of implicit `auto` routing, which was failing to find a compatible model/effort in the current router catalogue.
+Copilot inference uses the built-in GitHub Actions token. Every Copilot-powered workflow declares `copilot-requests: write`; no separate `COPILOT_GITHUB_TOKEN` secret or personal inference token is required. The workflows set top-level `model-routing: false` to avoid a provider/router catalogue mismatch that caused `no_route` failures, while retaining the Copilot CLI's normal model selection.
 
 The only required repository secret is `GH_AW_GITHUB_TOKEN`:
 
