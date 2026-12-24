@@ -30,7 +30,7 @@ Build BusVenture as a reliable, accessible bus discovery, operator management an
 - Do not access, alter, migrate, seed, reset or delete production data or production resources.
 - Do not deploy to production, change production secrets or release without explicit user approval.
 - Never expose credentials, tokens, private user data or secrets in logs, commits, issues or PRs.
-- Keep AI inference credentials separate from GitHub repository write credentials. Agent execution receives read-only repository permissions; constrained safe outputs perform narrowly scoped writes.
+- Copilot inference uses the built-in GitHub Actions token with the explicit `copilot-requests: write` workflow permission. `GH_AW_GITHUB_TOKEN` is a separate repository-scoped write token used only by the trusted compiler and isolated safe-output jobs. Agent execution receives read-only repository permissions; constrained safe outputs perform narrowly scoped writes.
 
 ## Engineering standards
 - Prefer TypeScript, strict typing, small modules and explicit validation at trust boundaries.
