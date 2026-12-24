@@ -10,6 +10,7 @@ permissions:
   issues: read
   copilot-requests: write
 engine: copilot
+model: router/economy
 max-turns: 6
 safe-outputs:
   add-comment:
