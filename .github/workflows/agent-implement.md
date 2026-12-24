@@ -10,7 +10,9 @@ permissions:
   issues: read
   pull-requests: read
   copilot-requests: write
-engine: copilot
+engine:
+  id: copilot
+  fallback-models: [gpt-4o-mini, gpt-4.1]
 model: gpt-5.6-luna-free-auto
 model-routing: false
 max-turns: 20
