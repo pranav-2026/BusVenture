@@ -45,7 +45,7 @@ The revised reviewer is active on the bootstrap PR itself (PR #7) as a validatio
 - Dependency Audit: npm audit --audit-level=high.
 - CodeQL: pull-request and scheduled static security analysis.
 - Dependabot: weekly grouped npm and GitHub Actions update proposals.
-- Agentic compiler: pinned gh-aw v1.5.0, strict validation and generated lock files. Copilot workflows retain the CLI's default model selector with routing disabled to avoid the observed provider-catalogue `no_route` failure.
+- Agentic compiler: pinned gh-aw v1.5.0, strict validation and generated lock files. Copilot workflows pin the account-advertised `gpt-5.6-luna-free-auto` model and disable automatic routing. The runtime selector's eligible-provider list omitted Copilot, so unpinned `auto` selection failed even though Copilot's model catalogue was available.
 
 ## Free-tier limitations
 
