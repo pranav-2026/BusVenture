@@ -16,6 +16,7 @@ This personal GitHub repository uses a personal Copilot token for inference and 
 2. Create a fine-grained personal access token with Account permissions → Copilot Requests: Read.
 3. Do not grant repository write permissions to this token.
 4. Add it under repository Settings → Secrets and variables → Actions as COPILOT_GITHUB_TOKEN.
+5. Every Copilot-powered agent workflow must also declare `copilot-requests: write` in its workflow `permissions` block. This grants the workflow token permission to request Copilot inference; it is separate from the PAT's account-level Copilot Requests: Read permission.
 
 Copilot Free usage is limited. Do not upgrade or enable billing for BusVenture.
 
@@ -44,7 +45,7 @@ The existing owner-triggered /agent implement workflow remains only as an option
 
 When a PR is opened or updated, the AI reviewer checks correctness, security, data integrity, tests and maintainability. It is COMMENT-only and advisory; it cannot approve or merge. Deterministic CI, dependency audit and CodeQL provide independent checks. The autonomous worker must run its own tests before opening a PR and must report exact results.
 
-The initial automation bootstrap PR skips self-review because its reviewer source is introduced by that same PR and is absent from the base branch. Subsequent PRs are eligible for automatic review after this PR is merged.
+Issue triage runs only for newly opened or reopened user issues. It explicitly ignores `[aw]` workflow-generated reports, and automatic failure/detection issue reporting is suppressed to prevent recursive issue floods. Full failure diagnostics remain available in GitHub Actions run logs.
 
 ## Deterministic checks and maintenance
 
