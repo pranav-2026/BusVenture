@@ -19,7 +19,7 @@ permissions:
 engine:
   id: copilot
   fallback-models: [gpt-4o-mini, gpt-4.1]
-model: gpt-5.6-luna-free-auto
+model: gpt-4.1
 model-routing: false
 max-turns: 22
 timeout-minutes: 45
