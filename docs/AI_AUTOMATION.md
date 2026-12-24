@@ -35,7 +35,7 @@ The existing owner-triggered /agent implement workflow remains only as an option
 
 When a PR is opened or updated, the AI reviewer checks correctness, security, data integrity, tests and maintainability. It is COMMENT-only and advisory; it cannot approve or merge. Deterministic CI, dependency audit and CodeQL provide independent checks. The autonomous worker must run its own tests before opening a PR and must report exact results.
 
-Issue triage runs only for newly opened or reopened user issues. It explicitly ignores `[aw]` workflow-generated reports, and automatic failure/detection issue reporting is suppressed to prevent recursive issue floods. Full failure diagnostics remain available in GitHub Actions run logs.
+Issue triage runs only for newly opened or reopened user issues. It explicitly ignores `[aw]` workflow-generated reports, and automatic failure/detection issue reporting is suppressed to prevent recursive issue floods. Full failure diagnostics remain available in GitHub Actions run logs. After this PR is merged, `cleanup-agent-noise.yml` automatically closes historical `[aw]` failure/detection reports using strict generated-report markers; it leaves ordinary user issues untouched.
 
 The revised reviewer is active on the bootstrap PR itself (PR #7) as a validation run, so the bootstrap and subsequent PRs are reviewed. It is COMMENT-only and advisory; a clean review is not a substitute for human approval.
 
