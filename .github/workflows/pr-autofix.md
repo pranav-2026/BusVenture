@@ -17,6 +17,7 @@ permissions:
   checks: read
   copilot-requests: write
 engine: copilot
+model: gpt-5.6-luna-free-auto
 model-routing: false
 max-turns: 22
 timeout-minutes: 45
