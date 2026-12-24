@@ -9,7 +9,7 @@ permissions:
   pull-requests: read
   copilot-requests: write
 engine: copilot
-model: router/economy
+model-routing: false
 max-turns: 10
 safe-outputs:
   threat-detection:
