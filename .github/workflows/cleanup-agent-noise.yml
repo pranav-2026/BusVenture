@@ -27,6 +27,7 @@ jobs:
         with:
           script: |
             const { owner, repo } = context.repo;
+            const cutoff = new Date(context.payload.head_commit?.timestamp || Date.now());
             const candidates = [];
 
             for (let page = 1; ; page += 1) {
@@ -43,6 +44,7 @@ jobs:
 
             const generated = candidates.filter(issue => {
               if (!issue.title?.startsWith("[aw]")) return false;
+              if (new Date(issue.created_at) >= cutoff) return false;
               const body = issue.body || "";
               return body.includes("gh-aw-threat-engine-error") ||
                 body.includes("gh-aw-workflow-id:") ||
@@ -69,5 +71,5 @@ jobs:
                 ["Open issues inspected", String(candidates.length)],
                 ["Verified generated reports closed", String(closed)]
               ])
-              .addText("Only [aw] issues carrying GitHub Agentic Workflows failure markers or the exact detection-tracker description were closed. Other issues were left untouched.")
+              .addText(`Only verified [aw] reports created before ${cutoff.toISOString()} were closed. Newer reports and ordinary user issues were left untouched.`)
               .write();
