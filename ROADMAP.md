@@ -10,7 +10,8 @@
 
 ## Phase 1 — AI automation and autonomous development
 - Establish GitHub Agentic Workflows with a pinned compiler and generated lock files.
-- Add automatic issue triage, owner-triggered implementation and automatic PR review.
+- Add a daily scheduled autonomous roadmap agent that selects and implements the next unfinished objective without a user-created issue or command; retain issue-triggered implementation only as an optional fallback.
+- Add automatic issue triage and advisory PR review, plus deterministic CI, dependency audit and CodeQL.
 - Keep agent execution read-only and route GitHub writes through constrained safe outputs.
 - Add dependency update proposals, dependency review and CodeQL analysis.
 - Document AI credentials, usage limits, role boundaries and operational procedures.

@@ -9,8 +9,12 @@ permissions:
   contents: read
   issues: read
   pull-requests: read
-  copilot-requests: none
-engine: copilot
+  copilot-requests: write
+engine:
+  id: copilot
+  fallback-models: [gpt-4o-mini, gpt-4.1]
+model: gpt-4.1
+model-routing: false
 max-turns: 20
 timeout-minutes: 35
 tools:
@@ -18,6 +22,8 @@ tools:
     toolsets: [issues, pull_requests]
   bash: ["npm", "npx", "node"]
 safe-outputs:
+  threat-detection:
+    report-as-issue: false
   create-pull-request:
     title-prefix: "[agent] "
     protected-files: fallback-to-issue
