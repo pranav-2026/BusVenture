@@ -8,7 +8,7 @@ permissions:
   contents: read
   issues: read
   pull-requests: read
-  copilot-requests: none
+  copilot-requests: write
 engine: copilot
 max-turns: 30
 timeout-minutes: 55
@@ -17,6 +17,8 @@ tools:
     toolsets: [issues, pull_requests]
   bash: ["npm", "npx", "node"]
 safe-outputs:
+  threat-detection:
+    report-as-issue: false
   create-pull-request:
     title-prefix: "[roadmap-agent] "
     branch-prefix: "roadmap-agent/"
