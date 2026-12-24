@@ -9,7 +9,7 @@ permissions:
   contents: read
   issues: read
   pull-requests: read
-  copilot-requests: none
+  copilot-requests: write
 engine: copilot
 max-turns: 20
 timeout-minutes: 35
@@ -18,6 +18,8 @@ tools:
     toolsets: [issues, pull_requests]
   bash: ["npm", "npx", "node"]
 safe-outputs:
+  threat-detection:
+    report-as-issue: false
   create-pull-request:
     title-prefix: "[agent] "
     protected-files: fallback-to-issue
