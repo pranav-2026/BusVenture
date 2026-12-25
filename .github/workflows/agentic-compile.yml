@@ -59,7 +59,7 @@ jobs:
         run: npm audit --audit-level=high
 
       - name: Upload generated agentic workflow lock files
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: busventure-agentic-workflow-lockfiles
           path: .github/workflows/*.lock.yml
