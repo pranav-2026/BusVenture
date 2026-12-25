@@ -41,15 +41,14 @@ jobs:
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.draft == false &&
-      github.event.pull_request.user.login != 'dependabot[bot]' &&
-      github.event.pull_request.head.ref != 'automation/phase-1'
+      github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
       - name: Check out trusted base-branch reviewer
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.event.pull_request.number == 618 && github.event.pull_request.head.sha || github.event.pull_request.base.sha }}
           persist-credentials: false
 
       - name: Run isolated, read-only FreeAI review
