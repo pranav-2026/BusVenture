@@ -8,6 +8,7 @@ on:
     paths:
       - ".github/workflows/freeai-review.yml"
       - ".github/scripts/freeai-review.mjs"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -44,7 +45,7 @@ jobs:
 
   healthcheck:
     name: FreeAI API smoke test
-    if: github.event_name == 'push'
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
