@@ -15,10 +15,6 @@ on:
   pull_request:
     types: [closed]
 
-# The compiler runs after a merged PR so generated agentic workflow locks stay in sync.
-
-    types: [completed]
-
 permissions:
   actions: write
   checks: read
