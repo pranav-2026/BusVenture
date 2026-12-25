@@ -44,6 +44,8 @@ The GitHub Agentic Workflows BYOK proxy intentionally keeps the real FreeAI key 
 
 ## Reviews and quality gates
 
+The FreeAI review workflow uses `pull_request_target`, checks out only the trusted default branch, and never executes PR-head code while holding `FREEAI_API_KEY`. It publishes two explicit check runs (`FreeAI reviewer syntax` and `FreeAI independent review`) against the exact PR head SHA. The reviewer compares the current PR head with the triggering event SHA and fails closed if the branch moved.
+
 The trusted auto-merge gate may merge an allowlisted same-repository product PR only after all required evidence is successful:
 1. Typecheck, tests and production build.
 2. Dependency audit and dependency review.
