@@ -82,7 +82,6 @@ jobs:
               model: "auto/coding:free",
               messages: [{ role: "user", content: "Reply with exactly FREEAI_OK." }],
               max_tokens: 32,
-              temperature: 0,
             }),
             signal: AbortSignal.timeout(60000),
           });
