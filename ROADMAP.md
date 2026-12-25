@@ -15,7 +15,7 @@
 - Keep agent execution read-only and route GitHub writes through constrained safe outputs.
 - Add dependency update proposals, dependency review and CodeQL analysis.
 - Document AI credentials, usage limits, role boundaries and operational procedures.
-- Exit criteria: compiler validation passes, generated workflows are committed, application CI is green, and AI workflows authenticate successfully after the owner configures the Copilot secret.
+- Exit criteria: compiler validation passes, generated workflows are committed, application CI is green, and AI workflows authenticate successfully using the existing FREEAI_API_KEY and GH_AW_GITHUB_TOKEN secrets.
 
 ## Phase 2 — Platform foundation
 - Build responsive application shell and shared design system with a professional, product-specific visual language, consistent light/dark themes, accessibility and mobile-first states; use the UI/UX specialist for screen specifications and visual QA.
