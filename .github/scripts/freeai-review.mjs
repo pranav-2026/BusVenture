@@ -119,7 +119,7 @@ async function callFreeAI() {
         body: JSON.stringify({
           model: "cheaperinference/nemotron-3.5-lightning-free",
           messages: [{ role: "system", content: system }, { role: "user", content: user }],
-          max_tokens: 4500,
+          max_tokens: 2048,
         }),
         signal: AbortSignal.timeout(120000),
       });
@@ -139,11 +139,29 @@ async function callFreeAI() {
 }
 
 const result = await callFreeAI();
-const rawReport = result.choices?.[0]?.message?.content;
+const choice = result.choices?.[0];
+const message = choice?.message;
+const rawReport = message?.content ?? choice?.text ?? message?.refusal;
 const report = typeof rawReport === "string" ? rawReport
-  : Array.isArray(rawReport) ? rawReport.map(part => typeof part === "string" ? part : part?.text || "").join("\n")
+  : Array.isArray(rawReport) ? rawReport.map(part =>
+      typeof part === "string" ? part
+        : typeof part?.text === "string" ? part.text
+        : typeof part?.text?.value === "string" ? part.text.value
+        : typeof part?.content === "string" ? part.content
+        : ""
+    ).join("\n")
   : "";
 if (!report.trim()) {
+  console.error("FreeAI empty-response metadata: " + JSON.stringify({
+    model: result.model || null,
+    choiceCount: result.choices?.length ?? null,
+    choiceKeys: choice ? Object.keys(choice) : [],
+    messageKeys: message ? Object.keys(message) : [],
+    contentType: typeof message?.content,
+    finishReason: choice?.finish_reason || null,
+    usage: result.usage || null,
+    error: result.error ? { code: result.error.code, type: result.error.type } : null,
+  }));
   throw new Error("FreeAI returned no review content; failing closed.");
 }
 const model = String(result.model || "auto/coding:free").slice(0, 120);
