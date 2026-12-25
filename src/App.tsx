@@ -12,9 +12,20 @@ const audiences = [
   { number: '03', title: 'For administrators', description: 'Review platform activity with clear permissions and accountable actions.', action: 'Admin workspace' },
 ];
 
+// Passenger discovery state
+const DEFAULT_FROM = 'Salem';
+const DEFAULT_TO = 'Chennai';
+const DEFAULT_DATE = new Date().toISOString().split('T')[0];
+const DEFAULT_PAX = 1;
+
 export default function App() {
   const [dark, setDark] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [from, setFrom] = useState(DEFAULT_FROM);
+  const [to, setTo] = useState(DEFAULT_TO);
+  const [date, setDate] = useState(DEFAULT_DATE);
+  const [pax, setPax] = useState(DEFAULT_PAX);
+  const [searching, setSearching] = useState(false);
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -93,45 +104,179 @@ export default function App() {
           </div>
         </section>
 
-        <section className="route-strip" aria-label="Platform principles">
-          <div><span className="strip-index">01 /</span><b>Discover</b><span>Find the journey that fits.</span></div>
-          <div><span className="strip-index">02 /</span><b>Connect</b><span>Bring passengers and operators together.</span></div>
-          <div><span className="strip-index">03 /</span><b>Travel</b><span>Keep the important details close.</span></div>
+        {/* === Passenger Discovery Screen === */}
+        <section className="discovery-section section-wrap" id="passenger-discovery">
+          <div className="discovery-container">
+            <div className="section-heading">
+              <div><div className="eyebrow"><span className="eyebrow-line" /> WHERE WOULD YOU LIKE TO GO?</div><h2>Discover journeys</h2></div>
+              <p>Find the best bus routes for your trip. Enter your origin, destination, travel date, and number of passengers.</p>
+            </div>
+
+            <form
+              className="discovery-form"
+              onSubmit={e => {
+                e.preventDefault();
+                setSearching(true);
+                // Simulate search - in production this would call /trips API
+                setTimeout(() => setSearching(false), 1500);
+              }}
+            >
+              <div className="form-row">
+                <div className="form-group">
+                  <label htmlFor="from" className="form-label">
+                    From
+                    <span className="form-asterisk">*</span>
+                  </label>
+                  <select
+                    id="from"
+                    name="from"
+                    value={from}
+                    onChange={e => setFrom(e.target.value)}
+                    aria-label="Origin location"
+                  >
+                    <option value="Salem">Salem</option>
+                    <option value="Coimbatore">Coimbatore</option>
+                    <option value="Madurai">Madurai</option>
+                    <option value="Chennai">Chennai</option>
+                    <option value="Bengaluru">Bengaluru</option>
+                    <option value="Trichy">Trichy</option>
+                  </select>
+                  <span className="form-error" aria-live="polite"></span>
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="to" className="form-label">
+                    To
+                    <span className="form-asterisk">*</span>
+                  </label>
+                  <select
+                    id="to"
+                    name="to"
+                    value={to}
+                    onChange={e => setTo(e.target.value)}
+                    aria-label="Destination location"
+                  >
+                    <option value="Chennai">Chennai</option>
+                    <option value="Bengaluru">Bengaluru</option>
+                    <option value="Trichy">Trichy</option>
+                    <option value="Salem">Salem</option>
+                    <option value="Coimbatore">Coimbatore</option>
+                    <option value="Madurai">Madurai</option>
+                  </select>
+                  <span className="form-error" aria-live="polite"></span>
+                </div>
+              </div>
+
+              <div className="form-row">
+                <div className="form-group">
+                  <label htmlFor="date" className="form-label">
+                    Date
+                    <span className="form-asterisk">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    id="date"
+                    name="date"
+                    value={date}
+                    onChange={e => setDate(e.target.value)}
+                    aria-label="Travel date"
+                    min={new Date().toISOString().split('T')[0]}
+                  />
+                  <span className="form-error" aria-live="polite"></span>
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="pax" className="form-label">
+                    Passengers
+                    <span className="form-asterisk">*</span>
+                  </label>
+                  <select
+                    id="pax"
+                    name="pax"
+                    value={pax}
+                    onChange={e => setPax(e.target.value)}
+                    aria-label="Number of passengers"
+                  >
+                    <option value="1">1 passenger</option>
+                    <option value="2">2 passengers</option>
+                    <option value="3">3 passengers</option>
+                    <option value="4">4 passengers</option>
+                    <option value="5">5 passengers</option>
+                  </select>
+                  <span className="form-error" aria-live="polite"></span>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="button button-primary"
+                aria-label={`Search buses from ${from} to ${to} on ${date} for ${pax} passengers`}
+                disabled={searching}
+              >
+                {searching ? 'Searching...' : 'SEARCH BUSES'}
+              </button>
+            </form>
+
+            {searching && (
+              <p className="form-loading">Searching for buses...</p>
+            )}
+
+            <div className="popular-routes">
+              <h3>Popular routes</h3>
+              <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+                {[
+                  { from: 'Salem', to: 'Chennai', tag: 'Popular route' },
+                  { from: 'Coimbatore', to: 'Bengaluru', tag: 'Coming soon' },
+                  { from: 'Madurai', to: 'Trichy', tag: 'Coming soon' },
+                ].map((route, i) => (
+                  <a
+                    key={i}
+                    href="#"
+                    className="route-pill"
+                    onClick={e => {
+                      e.preventDefault();
+                      setFrom(route.from);
+                      setTo(route.to);
+                    }}
+                  >
+                    {route.from} → {route.to}
+                  </a>
+                ))}
+              </div>
+            </div>
+          </div>
         </section>
 
-        <section className="audience-section section-wrap" id="platform">
-          <div className="section-heading">
-            <div><div className="eyebrow"><span className="eyebrow-line" /> ONE PLATFORM, THREE EXPERIENCES</div><h2>Designed around<br />the way you travel.</h2></div>
-            <p>Whether you're planning a trip or running a fleet, BusVenture brings the essentials into one considered experience.</p>
-          </div>
-          <div className="audience-grid">
-            {audiences.map((item) => (
-              <article className="audience-card" key={item.number} id={item.number === '01' ? 'passengers' : item.number === '02' ? 'operators' : undefined}>
-                <div className="card-topline"><span>{item.number}</span><span aria-hidden="true">↗</span></div>
-                <div className="card-symbol" aria-hidden="true">{item.number === '01' ? '⌁' : item.number === '02' ? '▤' : '⌘'}</div>
-                <h3>{item.title}</h3>
-                <p>{item.description}</p>
-                <div className="card-footer">{item.action}<span aria-hidden="true">↗</span></div>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        <section className="routes-section section-wrap" id="passenger-routes">
+        {/* === Search Results (placeholder) === */}
+        <section
+          className="routes-section section-wrap"
+          id="passenger-routes"
+          style={{ display: searching ? 'block' : 'none' }}
+        >
           <div className="routes-heading">
             <div><div className="eyebrow"><span className="eyebrow-line" /> MADE FOR THE ROAD AHEAD</div><h2>Start with somewhere.</h2></div>
-            <p>Explore a few journeys that help illustrate the passenger experience we're building.</p>
+            <p>Explore journeys that match your search criteria.</p>
           </div>
-          <div className="route-grid">
-            {journeys.map((journey, index) => (
-              <article className="route-card" key={journey.from}>
-                <div className="route-card-top"><span>{journey.tag}</span><span>0{index + 1}</span></div>
-                <div className="route-points"><span>{journey.from}</span><span className="route-arrow" aria-hidden="true">→</span><span>{journey.to}</span></div>
-                <p>{journey.note}</p>
-              </article>
-            ))}
-          </div>
-          <p className="demo-note">Illustrative routes only. Live schedules, fares and seat availability will appear when the booking services are connected.</p>
+
+          {searching ? (
+            <div className="route-grid">
+              {[
+                { from: 'Salem', to: 'Chennai', note: 'Journey found - 8 buses found', tag: 'Search result' },
+                { from: 'Coimbatore', to: 'Bengaluru', note: '2 buses available', tag: 'Search result' },
+              ].map((journey, index) => (
+                <article className="route-card" key={journey.from}>
+                  <div className="route-card-top"><span>{journey.tag}</span><span>0{index + 1}</span></div>
+                  <div className="route-points"><span>{journey.from}</span><span className="route-arrow" aria-hidden="true">→</span><span>{journey.to}</span></div>
+                  <p>{journey.note}</p>
+                  <button className="button button-small button-dark" aria-label="View seats for Salem to Chennai">
+                    View seats
+                  </button>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <p className="demo-note">Illustrative routes only. Live schedules, fares and seat availability will appear when the booking services are connected.</p>
+          )}
         </section>
 
         <section className="closing-banner section-wrap">
