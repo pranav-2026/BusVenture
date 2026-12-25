@@ -16,6 +16,8 @@ Build BusVenture as a reliable, accessible bus discovery, operator management an
 - Issue triage is supplementary; it may classify and comment but must not implement, close or assign issues.
 - The owner-triggered implementation worker remains an optional manual fallback. It is not required for normal roadmap progress.
 - The PR reviewer is read-only and may submit COMMENT reviews only. It must never approve, merge, request changes, push code or deploy.
+- FreeAI is a supplementary read-only reviewer using only the documented free coding route. It receives a bounded patch after common credential-pattern redaction, has no tools and cannot edit code. Treat its provider routing and data handling as external; never send secrets, personal data or production data, and never rely on its verdict instead of deterministic tests and security checks.
+- The separate auto-merge workflow may merge only allowlisted same-repository agent PRs after all configured CI, security, Kilo, Copilot and FreeAI checks pass. Missing, pending, failed, cancelled or skipped-required checks must block merging.
 - The correction agent may push only verified fixes to an eligible [roadmap-agent] PR through the constrained push-to-pull-request-branch safe output. It must not create a second PR, approve, merge or deploy.
 - Dependabot proposes updates; it must not auto-merge.
 - Do not hand-edit generated .github/workflows/*.lock.yml files. Workflow source changes require human review and compiler regeneration.
