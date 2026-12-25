@@ -81,7 +81,6 @@ jobs:
             body: JSON.stringify({
               model: "auto/coding:free",
               messages: [{ role: "user", content: "Reply with exactly FREEAI_OK." }],
-              max_tokens: 256,
             }),
             signal: AbortSignal.timeout(60000),
           });
