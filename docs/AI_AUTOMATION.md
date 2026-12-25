@@ -9,12 +9,12 @@ BusVenture's existing GitHub Agentic Workflows remain the orchestration layer. T
 The roadmap workflow keeps the Copilot CLI tool harness but routes inference to FreeAI's documented OpenAI-compatible Chat Completions endpoint:
 
 - Base URL: `https://www.freeai.com/api/v1`
-- Model route: `auto/coding:free`
+- FreeAI coding route: `auto/coding:free` (pinned resolved model: `cheaperinference/nemotron-3.5-lightning-free`)
 - Credential: repository Actions secret `FREEAI_API_KEY`
 - Wire API: OpenAI Chat Completions
-- Runtime model ID: `COPILOT_MODEL=auto/coding:free` and `COPILOT_PROVIDER_WIRE_MODEL=auto/coding:free`; leave `COPILOT_PROVIDER_MODEL_ID` unset so it defaults to the exact model ID returned by FreeAI `/models`. The `freeai/coding` provider alias used in standalone Copilot `providers.json` is not the model ID to pass through the GH-AW BYOK proxy.
+- Runtime model ID: `cheaperinference/nemotron-3.5-lightning-free` for `engine.model`, `COPILOT_MODEL` and `COPILOT_PROVIDER_WIRE_MODEL`; leave `COPILOT_PROVIDER_MODEL_ID` unset. FreeAI's `auto/coding:free` router resolved to this catalog model in the first probe.
 
-The workflow sets `COPILOT_PROVIDER_BASE_URL`, `COPILOT_PROVIDER_API_KEY`, `COPILOT_PROVIDER_TYPE=openai`, `COPILOT_PROVIDER_WIRE_API=completions`, and disables model-catalog resolution. For the GitHub Agentic Workflows BYOK proxy, the exact model ID returned by FreeAI's `/models` endpoint is used end-to-end: `model=auto/coding:free`, `COPILOT_MODEL=auto/coding:free`, and `COPILOT_PROVIDER_WIRE_MODEL=auto/coding:free`. `COPILOT_PROVIDER_MODEL_ID` is deliberately unset so it defaults to `COPILOT_MODEL`. The `freeai/coding` alias shown in FreeAI's standalone Copilot `providers.json` example is not the model ID to use with this GH-AW proxy. Agentic Workflows keeps the real provider key in its API proxy and exposes only a dummy key to the agent process.
+The workflow sets `COPILOT_PROVIDER_BASE_URL`, `COPILOT_PROVIDER_API_KEY`, `COPILOT_PROVIDER_TYPE=openai`, `COPILOT_PROVIDER_WIRE_API=completions`, and disables model-catalog resolution. FreeAI's `auto/coding:free` router resolved to `cheaperinference/nemotron-3.5-lightning-free` in the first BYOK probe. GitHub Agentic Workflows model tokens reject colons, so the workflow pins that exact catalog model ID in `engine.model`, `COPILOT_MODEL` and `COPILOT_PROVIDER_WIRE_MODEL`. `COPILOT_PROVIDER_MODEL_ID` is deliberately unset so it defaults to `COPILOT_MODEL`. The `freeai/coding` alias shown in FreeAI's standalone Copilot `providers.json` example is not the model ID to use with this GH-AW proxy. Agentic Workflows keeps the real provider key in its API proxy and exposes only a dummy key to the agent process.
 
 This removes the roadmap implementation agent dependency on the GitHub Copilot utility-model quota that caused the previous HTTP 429 failure. It does not guarantee provider capacity: FreeAI may return 429/503 when upstream model capacity is unavailable. Follow Retry-After when present and stop safely rather than switching to a paid provider.
 
