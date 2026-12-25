@@ -46,7 +46,7 @@ redact(/(Authorization:\s*Bearer\s+)[^\s"']+/gi, "$1[REDACTED]");
 redact(/\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,})\b/g, "[REDACTED CREDENTIAL]");
 redact(/^([+-]\s*(?:export\s+)?[A-Z0-9_]*(?:API_KEY|TOKEN|SECRET|PASSWORD|PRIVATE_KEY)[A-Z0-9_]*\s*[:=]\s*)[^\r\n]+/gim, "$1[REDACTED]");
 redact(/(https?:\/\/)[^\s/@:]+:[^\s/@]+@/gi, "$1[REDACTED]@");
-if (redactionCount) console.log(\`Redacted \${redactionCount} credential-like pattern(s) from the patch before external review.\`);
+if (redactionCount) console.log("Redacted " + redactionCount + " credential-like pattern(s) from the patch before external review.");
 if (!diff.trim()) {
   console.log("No patch content available; skipping FreeAI review.");
   process.exit(0);
