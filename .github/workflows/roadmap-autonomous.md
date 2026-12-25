@@ -6,6 +6,7 @@ on:
     - cron: "0 */6 * * *"
   pull_request:
     types: [closed]
+  workflow_dispatch:
 if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
 permissions:
   contents: read
