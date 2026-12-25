@@ -138,6 +138,7 @@ jobs:
             "Analyze TypeScript and JavaScript",
             "CodeQL",
             "Kilo Code Review",
+            "FreeAI reviewer syntax",
           ];
           if (branch !== "automation/phase-1") requiredChecks.push("FreeAI independent review");
           for (const name of requiredChecks) {
