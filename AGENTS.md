@@ -23,9 +23,9 @@ Build BusVenture as a reliable, accessible bus discovery, operator management an
 - Product agents must not modify agent governance, security policy, architecture policy, workflow files, environment files or dependency lockfiles as ordinary product work. Escalate when such a change is necessary.
 
 ## Autonomy boundaries
-- Planning, product implementation, tests, documentation, QA and pull-request creation may run automatically on the configured schedule.
-- The agent must pause new product implementation while a previous product PR awaits human review/merge, avoiding competing work.
-- Never push directly to main; never approve or merge a PR.
+- Planning, product implementation, tests, documentation, QA, pull-request creation and gated merges may run automatically. The merge gate must fail closed on missing, pending, failed, cancelled or skipped-required checks; production deployment remains explicitly approval-gated.
+- The agent must pause new product implementation while a previous product PR awaits automated quality checks and independent reviews, avoiding competing work.
+- Never push directly to main; implementation and review agents must never approve or merge a PR. A separate trusted auto-merge workflow may merge only eligible same-repository PRs after all required deterministic checks and independent reviews pass.
 - Do not enable billing, purchase services, subscribe to paid plans, add paid API dependencies, paid model fallbacks or unexpected recurring costs.
 - Do not access, alter, migrate, seed, reset or delete production data or production resources.
 - Do not deploy to production, change production secrets or release without explicit user approval.
