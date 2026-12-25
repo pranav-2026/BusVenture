@@ -131,6 +131,7 @@ async function callFreeAI() {
           model: "cheaperinference/nemotron-3.5-lightning-free",
           messages: [{ role: "system", content: system }, { role: "user", content: user }],
           max_tokens: 8192,
+          reasoning: { max_tokens: 1024 },
         }),
         signal: AbortSignal.timeout(120000),
       });
