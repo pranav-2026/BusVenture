@@ -117,7 +117,7 @@ async function callFreeAI() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "auto/coding:free",
+          model: "cheaperinference/nemotron-3.5-lightning-free",
           messages: [{ role: "system", content: system }, { role: "user", content: user }],
           max_tokens: 4500,
         }),
