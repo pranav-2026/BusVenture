@@ -12,7 +12,7 @@ Build BusVenture as a reliable, accessible bus discovery, operator management an
 6. Submit code changes through a pull request with summary, tests, security/data impact and remaining risks.
 
 ## AI workflow rules
-- The scheduled roadmap agent is the primary autonomous worker. It runs daily, chooses the next unfinished roadmap objective itself and does not require an issue, label, slash command or user dispatch.
+- The scheduled roadmap agent is the primary autonomous worker. It runs every six hours and can be dispatched immediately after a successful product PR merge. It chooses the next unfinished roadmap objective itself and does not require an issue, label, slash command or user dispatch.
 - Issue triage is supplementary; it may classify and comment but must not implement, close or assign issues.
 - The owner-triggered implementation worker remains an optional manual fallback. It is not required for normal roadmap progress.
 - The PR reviewer is read-only and may submit COMMENT reviews only. It must never approve, merge, request changes, push code or deploy.
