@@ -53,8 +53,8 @@ async function gh(path, options = {}) {
 }
 
 const prDetails = await (await gh(`/pulls/${pr.number}`)).json();
-const expectedHead = event.workflow_run?.head_sha || event.workflow_run?.pull_requests?.[0]?.head?.sha ||
-  event.pull_request?.head?.sha || null;
+const expectedHead = event.workflow_run?.pull_requests?.[0]?.head?.sha ||
+  event.pull_request?.head?.sha || event.workflow_run?.head_sha || null;
 if (expectedHead && prDetails.head?.sha !== expectedHead) {
   throw new Error("Pull request head changed after the triggering CI run; refusing to review a different commit.");
 }
