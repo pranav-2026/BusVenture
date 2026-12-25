@@ -7,7 +7,7 @@
 - Prefer portable standards and free-tier-compatible services, but verify current limits and account requirements before provisioning.
 - Do not make provider-specific assumptions that prevent later migration.
 
-## Proposed stack (subject to validation during implementation)
+## Authoritative application stack
 - **Web:** React, TypeScript and Vite.
 - **API/runtime:** TypeScript on Cloudflare Workers using a lightweight HTTP framework such as Hono.
 - **Database:** Neon PostgreSQL.
@@ -17,7 +17,7 @@
 - **CI:** GitHub Actions.
 - **Hosting:** Cloudflare Workers / Pages where compatible with the chosen app structure and free-tier requirements.
 
-This is an architectural direction, not a claim that provider resources have already been created or that free quotas are guaranteed.
+This is the authoritative stack for BusVenture 2.0 and all roadmap work. Do not revert to Flask or introduce a second backend framework. The architecture describes the chosen software stack; it does not claim that all provider resources are provisioned or that free quotas are guaranteed.
 
 ## Logical modules
 - Identity and access
