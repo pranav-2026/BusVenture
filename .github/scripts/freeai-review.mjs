@@ -53,6 +53,11 @@ async function gh(path, options = {}) {
 }
 
 const prDetails = await (await gh(`/pulls/${pr.number}`)).json();
+const expectedHead = event.workflow_run?.head_sha || event.workflow_run?.pull_requests?.[0]?.head?.sha ||
+  event.pull_request?.head?.sha || null;
+if (expectedHead && prDetails.head?.sha !== expectedHead) {
+  throw new Error("Pull request head changed after the triggering CI run; refusing to review a different commit.");
+}
 if (prDetails.state !== "open" || prDetails.draft ||
     prDetails.user?.login === "dependabot[bot]" ||
     prDetails.head?.repo?.full_name !== process.env.GITHUB_REPOSITORY ||
@@ -209,11 +214,16 @@ if (!report.trim()) {
   throw new Error("FreeAI returned no review content; failing closed.");
 }
 const model = String(result.model || "auto/coding:free").slice(0, 120);
-const verdictLines = [...report.matchAll(/^\s*VERDICT:\s*(BLOCK|CLEAR)\s*$/gim)];
-const verdict = verdictLines.length ? verdictLines[verdictLines.length - 1][1].toUpperCase() : "INVALID";
-if (verdict === "INVALID") {
-  throw new Error("FreeAI review omitted the required final verdict; failing closed.");
+const reportLines = report.trim().split(/\r?\n/).map(line => line.trim());
+const verdictMatches = reportLines.filter(line => /^VERDICT:\s*(BLOCK|CLEAR)$/i.test(line));
+const finalLine = reportLines.at(-1) || "";
+const finalVerdict = finalLine.match(/^VERDICT:\s*(BLOCK|CLEAR)$/i);
+if (verdictMatches.length !== 1 || !finalVerdict) {
+  throw new Error("FreeAI review must end with exactly one standalone verdict line; failing closed.");
 }
+const verdict = finalVerdict[1].toUpperCase();
+const reportWithoutVerdict = reportLines.slice(0, -1).join("\n");
+const visibleReport = reportWithoutVerdict.slice(0, 3300);
 
 const marker = "<!-- busventure-freeai-review -->";
 const body = [
@@ -222,7 +232,9 @@ const body = [
   `Model route: \`${model}\``,
   `Reviewed head: \`${pr.head.sha}\``,
   "",
-  report.trim().slice(0, 3800),
+  visibleReport,
+  "",
+  `VERDICT: ${verdict}`,
   "",
   "_Automated advisory review only. Deterministic CI and security checks remain mandatory._",
 ].join("\n");
