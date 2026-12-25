@@ -4,10 +4,9 @@ labels: ["ai", "autonomous-development", "roadmap"]
 on:
   schedule:
     - cron: "0 */6 * * *"
-  pull_request:
-    types: [closed]
   workflow_dispatch:
-if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
+  roles: all
+if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.actor == 'github-actions[bot]')
 permissions:
   contents: read
   issues: read

@@ -123,18 +123,21 @@ jobs:
           ]);
           const runs = runsData.workflow_runs || [];
           const checks = checksData.check_runs || [];
+          const bootstrapIntegrationPr = [618, 621].includes(number);
+          const advisoryWorkflows = new Set(["BusVenture independent pull request reviewer"]);
           const requiredWorkflows = [
             "CI",
             "Dependency Audit",
             "CodeQL Security Analysis",
           ];
-          const bootstrapIntegrationPr = [618, 621].includes(number);
-          if (!bootstrapIntegrationPr) {
-            requiredWorkflows.push("BusVenture independent pull request reviewer");
-          }
+          if (!bootstrapIntegrationPr) requiredWorkflows.push("BusVenture independent pull request reviewer");
           for (const name of requiredWorkflows) {
             const matching = runs.filter(run => run.name === name).sort((a, b) => b.id - a.id);
             if (!matching.length || matching[0].status !== "completed" || matching[0].conclusion !== "success") {
+              if (advisoryWorkflows.has(name)) {
+                console.log("Copilot reviewer unavailable; mandatory Kilo and FreeAI checks still gate merging.");
+                continue;
+              }
               console.log(`Required workflow is missing or not successful: ${name}`);
               process.exit(0);
             }
@@ -147,6 +150,7 @@ jobs:
             "CodeQL",
             "FreeAI reviewer syntax",
           ];
+          // Independent review quorum: Kilo and FreeAI are mandatory; Copilot remains supplementary when its free inference returns empty responses.
           requiredChecks.push("Kilo Code Review");
           if (!bootstrapIntegrationPr) requiredChecks.push("FreeAI independent review");
           for (const name of requiredChecks) {

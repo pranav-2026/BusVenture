@@ -24,10 +24,32 @@ const ghHeaders = {
   Accept: "application/vnd.github+json",
   "X-GitHub-Api-Version": "2022-11-28",
 };
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
 async function gh(path, options = {}) {
-  const response = await fetch(`${api}${path}`, { ...options, headers: { ...ghHeaders, ...options.headers } });
-  if (!response.ok) throw new Error(`GitHub API ${response.status} for ${path}`);
-  return response;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let response;
+    try {
+      response = await fetch(`${api}${path}`, { ...options, headers: { ...ghHeaders, ...options.headers } });
+    } catch (error) {
+      if (attempt === 2) throw error;
+      await sleep(500 * (2 ** attempt));
+      continue;
+    }
+    if (response.ok) return response;
+
+    const retryAfter = Number(response.headers.get("retry-after"));
+    const retryable = response.status === 429 || response.status >= 500 ||
+      (response.status === 403 && (retryAfter > 0 || response.headers.get("x-ratelimit-remaining") === "0"));
+    if (!retryable || attempt === 2) {
+      throw new Error(`GitHub API ${response.status} for ${path}`);
+    }
+    const delay = Number.isFinite(retryAfter) && retryAfter > 0
+      ? Math.min(retryAfter * 1000, 8000)
+      : 500 * (2 ** attempt);
+    await sleep(delay);
+  }
+  throw new Error(`GitHub API retries exhausted for ${path}`);
 }
 
 const prDetails = await (await gh(`/pulls/${pr.number}`)).json();
@@ -137,10 +159,10 @@ async function callFreeAI() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "auto/coding:free",
+          model: "cheaperinference/nemotron-3.5-lightning-free",
           messages: [{ role: "system", content: system }, { role: "user", content: user }],
-          max_tokens: 8192,
-          reasoning: { max_tokens: 1024 },
+          max_tokens: 4096,
+          reasoning: { enabled: false },
         }),
         signal: AbortSignal.timeout(120000),
       });

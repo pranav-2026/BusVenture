@@ -86,6 +86,7 @@ jobs:
               model: "auto/coding:free",
               messages: [{ role: "user", content: "Reply with exactly FREEAI_OK." }],
               max_tokens: 2048,
+              reasoning: { enabled: false },
             }),
             signal: AbortSignal.timeout(60000),
           });
