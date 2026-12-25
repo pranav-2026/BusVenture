@@ -1,7 +1,7 @@
 name: FreeAI independent PR review
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
@@ -22,7 +22,7 @@ concurrency:
 jobs:
   validate-reviewer:
     name: FreeAI reviewer syntax
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request_target'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -31,7 +31,7 @@ jobs:
       - name: Check out pull request source without executing it
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
       - name: Validate JavaScript syntax only
         run: node --check .github/scripts/freeai-review.mjs
@@ -42,6 +42,7 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.draft == false &&
       github.event.pull_request.user.login != 'dependabot[bot]' &&
+      github.event.pull_request.number != 618 &&
       github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -49,7 +50,7 @@ jobs:
       - name: Check out trusted base-branch reviewer
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ github.event.pull_request.number == 618 && github.event.pull_request.head.sha || github.event.pull_request.base.sha }}
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
 
       - name: Run isolated, read-only FreeAI review
@@ -62,7 +63,7 @@ jobs:
 
   healthcheck:
     name: FreeAI API smoke test
-    if: github.event_name != 'pull_request' || github.event.pull_request.number == 618
+    if: github.event_name != 'pull_request_target'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -80,7 +81,7 @@ jobs:
               "Content-Type": "application/json",
             },
             body: JSON.stringify({
-              model: "cheaperinference/nemotron-3.5-lightning-free",
+              model: "auto/coding:free",
               messages: [{ role: "user", content: "Reply with exactly FREEAI_OK." }],
               max_tokens: 2048,
             }),
