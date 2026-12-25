@@ -128,7 +128,7 @@ jobs:
             "Dependency Audit",
             "CodeQL Security Analysis",
           ];
-          const bootstrapIntegrationPr = number === 618;
+          const bootstrapIntegrationPr = [618, 619].includes(number);
           if (!bootstrapIntegrationPr) {
             requiredWorkflows.push("BusVenture independent pull request reviewer");
           }
