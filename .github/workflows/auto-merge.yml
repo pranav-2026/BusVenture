@@ -97,8 +97,16 @@ jobs:
 
           const pr = await request(`/pulls/${number}`);
           if (pr.state !== "open" || pr.draft || pr.base?.ref !== "main" ||
-              pr.head?.repo?.full_name !== repo || pr.mergeable !== true) {
-            console.log("PR is not open, not mergeable, draft, cross-repository, or not targeting main; no merge.");
+              pr.head?.repo?.full_name !== repo) {
+            console.log("PR is not open, is draft, cross-repository, or not targeting main; no merge.");
+            process.exit(0);
+          }
+          if (pr.mergeable === null || pr.mergeable === undefined) {
+            console.log("GitHub has not computed PR mergeability yet; the scheduled gate will retry.");
+            process.exit(0);
+          }
+          if (pr.mergeable === false) {
+            console.log("GitHub reports merge conflicts; no merge.");
             process.exit(0);
           }
 
