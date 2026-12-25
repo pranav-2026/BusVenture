@@ -61,7 +61,7 @@ This workflow runs hourly and can be dispatched immediately after a successful p
 
 ## Specialist team and single-writer coordination
 
-Before implementation, use the task tool to invoke the named inline specialists in parallel where useful: ui-ux-designer, frontend-engineer, backend-engineer, database-engineer, qa-engineer and security-engineer. Give each a narrow, read-only analysis task and ask for evidence, risks and acceptance tests. The specialists must not edit files, create branches, run mutating commands or submit PRs. The main roadmap agent is the sole writer and integrator; it resolves conflicting advice, owns all edits and produces one coherent vertical slice. Do not launch duplicate specialist tasks against the same concern.
+Before implementation, invoke the named inline sub-agents in parallel where their analyses are independent: ui-ux-designer, frontend-engineer, backend-engineer, database-engineer, qa-engineer and security-engineer. Give each a narrow analysis task and request evidence, risks and acceptance tests. Copilot sub-agents inherit the parent workflow's tool and sandbox policy; they do not have a separate OS-enforced read-only permission boundary. Their assigned role is analysis-only: do not ask them to edit files, run mutating commands, create branches or submit PRs. The main roadmap agent is the sole writer and integrator; it reconciles findings, owns all edits and produces one coherent vertical slice. Do not launch duplicate analyses of the same concern.
 
 For UI work, the UI/UX specialist must produce a concrete screen-by-screen design direction before implementation: hierarchy, layout, spacing/type/color tokens, responsive behavior, component states, accessibility and empty/loading/error states. Aim for a polished, product-specific travel platform rather than generic AI-dashboard styling. Support light and dark themes and validate the finished screens against the approved wireframes and real application states.
 
@@ -108,7 +108,6 @@ A run succeeds only when it opens a reviewable PR for one verified roadmap incre
 
 ## agent: `ui-ux-designer`
 ---
-model: inherited
 description: Read-only product UI/UX designer for BusVenture.
 ---
 Inspect the current React UI, product requirements and wireframes. Return a concrete, professional design specification for the requested screen or flow: visual hierarchy, grid/layout, typography, spacing, color tokens, light/dark behavior, responsive breakpoints, component states, empty/loading/error states, accessibility and interaction details. Avoid generic AI-dashboard aesthetics and decorative effects that reduce clarity. Cite existing files and identify what is actually implemented. Do not edit files or run mutating commands.
