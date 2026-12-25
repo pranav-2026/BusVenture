@@ -13,6 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: write
   contents: read
 
 concurrency:
@@ -134,3 +135,9 @@ jobs:
           git add .github/workflows/*.lock.yml
           git commit -m "build: compile GitHub agentic workflows"
           push_with_retry
+
+      - name: Dispatch the next roadmap cycle after successful compilation
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run roadmap-autonomous.lock.yml --ref main
