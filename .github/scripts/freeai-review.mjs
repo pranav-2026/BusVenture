@@ -116,7 +116,7 @@ async function callFreeAI() {
 const result = await callFreeAI();
 const rawReport = result.choices?.[0]?.message?.content;
 const report = typeof rawReport === "string" ? rawReport
-  : Array.isArray(rawReport) ? rawReport.map(part => typeof part === "string" ? part : part?.text || "").join("\\n")
+  : Array.isArray(rawReport) ? rawReport.map(part => typeof part === "string" ? part : part?.text || "").join("\n")
   : "";
 if (!report.trim()) {
   throw new Error("FreeAI returned no review content; failing closed.");
