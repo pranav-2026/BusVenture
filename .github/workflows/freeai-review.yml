@@ -43,14 +43,25 @@ jobs:
   review:
     name: FreeAI review worker
     if: >-
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.base.ref == 'main' &&
-      github.event.pull_request.user.login != 'dependabot[bot]' &&
-      github.event.pull_request.draft == false &&
-      github.event.pull_request.number != 618 &&
-      github.event.pull_request.number != 621 &&
-      github.event.repository.private == false
+      (
+        github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.pull_requests[0].number != null &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.pull_requests[0].number != 618 &&
+        github.event.workflow_run.pull_requests[0].number != 621 &&
+        github.event.repository.private == false
+      ) ||
+      (
+        github.event_name == 'pull_request_target' &&
+        github.event.action == 'ready_for_review' &&
+        github.event.pull_request.number != 618 &&
+        github.event.pull_request.number != 621 &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.base.ref == 'main' &&
+        github.event.pull_request.user.login != 'dependabot[bot]' &&
+        github.event.pull_request.draft == false
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
