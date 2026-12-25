@@ -134,8 +134,10 @@ Report only actionable findings directly supported by the patch. Before assignin
 include severity (BLOCKER, HIGH, MEDIUM, LOW), file path, changed-line reference
 when visible, impact, and a concise remediation. Do not invent line numbers or
 speculative issues. If there are no concrete findings, say so and list material
-verification limits. End with exactly one verdict line: VERDICT: BLOCK or
-VERDICT: CLEAR. BLOCK only for a concrete BLOCKER or HIGH defect; otherwise CLEAR.
+verification limits. End with exactly one standalone verdict line, with no Markdown
+or punctuation: VERDICT: BLOCK or VERDICT: CLEAR. This final line is machine-checked;
+omitting it fails the review. BLOCK only for a concrete BLOCKER or HIGH defect;
+otherwise CLEAR.
 Keep the report under 3500 characters.`;
 
 const user = `Review this pull request.
@@ -159,10 +161,9 @@ async function callFreeAI() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "cheaperinference/nemotron-3.5-lightning-free",
+          model: "auto/reasoning:free",
           messages: [{ role: "system", content: system }, { role: "user", content: user }],
           max_tokens: 4096,
-          reasoning: { enabled: false },
         }),
         signal: AbortSignal.timeout(120000),
       });
@@ -208,8 +209,8 @@ if (!report.trim()) {
   throw new Error("FreeAI returned no review content; failing closed.");
 }
 const model = String(result.model || "auto/coding:free").slice(0, 120);
-const verdict = /VERDICT:\s*BLOCK\s*$/i.test(report.trim()) ? "BLOCK"
-  : /VERDICT:\s*CLEAR\s*$/i.test(report.trim()) ? "CLEAR" : "INVALID";
+const verdictLines = [...report.matchAll(/^\s*VERDICT:\s*(BLOCK|CLEAR)\s*$/gim)];
+const verdict = verdictLines.length ? verdictLines[verdictLines.length - 1][1].toUpperCase() : "INVALID";
 if (verdict === "INVALID") {
   throw new Error("FreeAI review omitted the required final verdict; failing closed.");
 }
@@ -219,6 +220,7 @@ const body = [
   marker,
   "## FreeAI independent review",
   `Model route: \`${model}\``,
+  `Reviewed head: \`${pr.head.sha}\``,
   "",
   report.trim().slice(0, 3800),
   "",
