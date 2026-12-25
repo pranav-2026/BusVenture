@@ -1,11 +1,8 @@
 name: FreeAI independent PR review
 
 on:
-  workflow_run:
-    workflows: ["CI"]
-    types: [completed]
   pull_request_target:
-    types: [ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
     paths:
@@ -20,104 +17,105 @@ permissions:
   checks: write
 
 concurrency:
-  group: freeai-review-${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number || github.run_id }}-${{ github.event_name }}
+  group: freeai-review-${{ github.event.pull_request.number || github.run_id }}-target
   cancel-in-progress: true
 
 jobs:
-  validate-reviewer:
-    name: FreeAI reviewer syntax
-    if: github.event_name == 'workflow_run' || github.event_name == 'pull_request_target'
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    permissions:
-      contents: read
-    steps:
-      - name: Check out trusted base-branch reviewer without executing PR code
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          ref: main
-          persist-credentials: false
-      - name: Validate JavaScript syntax only
-        run: node --check .github/scripts/freeai-review.mjs
-
   review:
-    name: FreeAI review worker
+    name: FreeAI review executor
     if: >-
-      (
-        github.event_name == 'workflow_run' &&
-        github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.pull_requests[0].number != null &&
-        github.event.workflow_run.head_repository.full_name == github.repository &&
-        github.event.workflow_run.pull_requests[0].number != 618 &&
-        github.event.workflow_run.pull_requests[0].number != 621 &&
-        github.event.workflow_run.pull_requests[0].user.login != 'dependabot[bot]' &&
-        github.event.repository.private == false
-      ) ||
-      (
-        github.event_name == 'pull_request_target' &&
-        github.event.action == 'ready_for_review' &&
-        github.event.pull_request.number != 618 &&
-        github.event.pull_request.number != 621 &&
-        github.event.pull_request.head.repo.full_name == github.repository &&
-        github.event.pull_request.base.ref == 'main' &&
-        github.event.pull_request.user.login != 'dependabot[bot]' &&
-        github.event.pull_request.draft == false &&
-        github.event.repository.private == false
-      )
+      github.event_name == 'pull_request_target' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.number != 618 &&
+      github.event.pull_request.number != 621 &&
+      github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
-      - name: Check out trusted base-branch reviewer
+      - name: Check out trusted default-branch reviewer only
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: main
           persist-credentials: false
 
+      - name: Validate trusted reviewer syntax
+        id: syntax
+        run: node --check .github/scripts/freeai-review.mjs
+
       - name: Run isolated, read-only FreeAI review
         id: review
+        if: steps.syntax.outcome == 'success'
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_EVENT_PATH: ${{ github.event_path }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           FREEAI_API_KEY: ${{ secrets.FREEAI_API_KEY }}
         run: node .github/scripts/freeai-review.mjs
-      - name: Publish FreeAI review result on the exact pull-request commit
-        if: always() && (github.event_name == 'workflow_run' || github.event_name == 'pull_request_target')
+
+      - name: Publish exact-head FreeAI check results
+        if: always() && github.event_name == 'pull_request_target'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           GITHUB_EVENT_PATH: ${{ github.event_path }}
           GITHUB_RUN_ID: ${{ github.run_id }}
+          SYNTAX_OUTCOME: ${{ steps.syntax.outcome }}
           REVIEW_OUTCOME: ${{ steps.review.outcome }}
         run: |
-          set -euo pipefail
+          # This trusted pull_request_target workflow publishes checks against the PR head SHA.
+          # A failed/skipped review remains a failed check; the auto-merge gate fails closed.
           node --input-type=module <<'NODE'
-          import fs from 'node:fs';
-          const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
-          const pr = event.workflow_run?.pull_requests?.[0] || event.pull_request;
-          const sha = pr?.head?.sha || event.workflow_run?.head_sha;
-          if (!pr?.number || !sha) throw new Error('Missing trusted pull-request number or head SHA.');
-          const conclusion = process.env.REVIEW_OUTCOME === 'success' ? 'success' : 'failure';
+          import fs from "node:fs";
+          const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
+          const pr = event.pull_request;
+          const sha = pr?.head?.sha;
+          if (!pr?.number || !sha) throw new Error("Missing trusted pull-request number or head SHA.");
           const now = new Date().toISOString();
-          const payload = {
-            name: 'FreeAI independent review',
-            head_sha: sha,
-            status: 'completed',
-            started_at: now,
-            completed_at: now,
-            conclusion,
-            external_id: String(process.env.GITHUB_RUN_ID),
-            details_url: `https://github.com/${process.env.GH_REPO}/actions/runs/${process.env.GITHUB_RUN_ID}`,
-            output: {
-              title: conclusion === 'success' ? 'FreeAI review completed' : 'FreeAI review blocked or failed',
-              summary: conclusion === 'success'
-                ? `FreeAI completed its read-only review for PR #${pr.number} at ${sha}.`
-                : `FreeAI review did not complete successfully for PR #${pr.number}. Check the workflow logs; auto-merge must remain blocked.`,
+          const getConclusion = value => value === "success" ? "success" : "failure";
+          const checks = [
+            {
+              name: "FreeAI reviewer syntax",
+              outcome: process.env.SYNTAX_OUTCOME,
+              title: process.env.SYNTAX_OUTCOME === "success" ? "Trusted reviewer syntax passed" : "Trusted reviewer syntax failed",
+              summary: process.env.SYNTAX_OUTCOME === "success" ? "The base-branch FreeAI reviewer script passed node --check." : "The trusted reviewer script did not pass syntax validation.",
             },
-          };
-          fs.writeFileSync(`${process.env.RUNNER_TEMP}/freeai-check.json`, JSON.stringify(payload));
+            {
+              name: "FreeAI independent review",
+              outcome: process.env.REVIEW_OUTCOME,
+              title: process.env.REVIEW_OUTCOME === "success" ? "FreeAI review completed" : "FreeAI review blocked or failed",
+              summary: process.env.REVIEW_OUTCOME === "success"
+                ? "FreeAI completed its read-only review for PR #" + pr.number + " at " + sha + "."
+                : "FreeAI review did not complete successfully for PR #" + pr.number + "; automatic merging must remain blocked. Check the workflow logs.",
+            },
+          ];
+          for (const check of checks) {
+            const payload = {
+              name: check.name,
+              head_sha: sha,
+              status: "completed",
+              started_at: now,
+              completed_at: now,
+              conclusion: getConclusion(check.outcome),
+              external_id: String(process.env.GITHUB_RUN_ID),
+              details_url: "https://github.com/" + process.env.GH_REPO + "/actions/runs/" + process.env.GITHUB_RUN_ID,
+              output: { title: check.title, summary: check.summary },
+            };
+            const response = await fetch("https://api.github.com/repos/" + process.env.GH_REPO + "/check-runs", {
+              method: "POST",
+              headers: {
+                Authorization: "Bearer " + process.env.GH_TOKEN,
+                Accept: "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify(payload),
+            });
+            if (!response.ok) throw new Error("Could not publish " + check.name + ": HTTP " + response.status);
+          }
           NODE
-          gh api "repos/${GH_REPO}/check-runs" --method POST --input "${RUNNER_TEMP}/freeai-check.json"
 
   healthcheck:
     name: FreeAI API smoke test
@@ -135,7 +133,7 @@ jobs:
           const response = await fetch("https://www.freeai.com/api/v1/chat/completions", {
             method: "POST",
             headers: {
-              Authorization: `Bearer ${key}`,
+              Authorization: "Bearer " + key,
               "Content-Type": "application/json",
             },
             body: JSON.stringify({
@@ -146,12 +144,12 @@ jobs:
             }),
             signal: AbortSignal.timeout(60000),
           });
-          if (!response.ok) throw new Error(`FreeAI smoke test returned HTTP ${response.status}.`);
+          if (!response.ok) throw new Error("FreeAI smoke test returned HTTP " + response.status + ".");
           const data = await response.json();
           const message = data.choices?.[0]?.message;
           const answer = typeof message?.content === "string" ? message.content
             : Array.isArray(message?.content) ? message.content.map(part => part.text || "").join("")
             : "";
           if (!answer.trim()) throw new Error("FreeAI returned no text completion for the smoke test.");
-          console.log(`FreeAI API authenticated; route=${data.model || "auto/coding:free"}; response_chars=${answer.length}.`);
+          console.log("FreeAI API authenticated; route=" + (data.model || "auto/coding:free") + "; response_chars=" + answer.length + ".");
           NODE
