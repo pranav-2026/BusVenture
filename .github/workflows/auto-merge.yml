@@ -8,8 +8,15 @@ on:
       - CodeQL Security Analysis
       - BusVenture independent pull request reviewer
       - FreeAI independent PR review
+      - Compile and validate AI workflows
     types: [completed]
   check_run:
+    types: [completed]
+  pull_request:
+    types: [closed]
+
+# The compiler runs after a merged PR so generated agentic workflow locks stay in sync.
+
     types: [completed]
 
 permissions:
@@ -23,6 +30,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  compile-after-merge:
+    if: github.event_name == 'pull_request' && github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch strict agentic workflow compilation
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run agentic-compile.yml --ref main
+
+  dispatch-next-roadmap:
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Compile and validate AI workflows' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the next roadmap objective
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run roadmap-autonomous.lock.yml --ref main
+
   gate-and-merge:
     if: github.event_name == 'workflow_run' || github.event_name == 'check_run'
     runs-on: ubuntu-latest
@@ -127,5 +158,20 @@ jobs:
           });
           if (!merge?.merged) throw new Error(`Merge did not complete: ${merge?.message || "unknown result"}`);
           console.log(`Merged PR #${number} after all configured checks and independent reviews passed.`);
+
+          const compileDispatch = await fetch(
+            `${api}/repos/${repo}/actions/workflows/agentic-compile.yml/dispatches`,
+            {
+              method: "POST",
+              headers,
+              body: JSON.stringify({ ref: "main" }),
+            },
+          );
+          if (!compileDispatch.ok) {
+            console.error(`PR merged, but compiler dispatch failed with HTTP ${compileDispatch.status}.`);
+            process.exitCode = 1;
+          } else {
+            console.log("Dispatched strict compilation of generated agentic workflow locks.");
+          }
 
           NODE
