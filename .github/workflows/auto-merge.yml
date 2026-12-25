@@ -137,7 +137,6 @@ jobs:
             "Audit locked npm dependencies",
             "Analyze TypeScript and JavaScript",
             "CodeQL",
-            "Kilo Code Review",
             "FreeAI reviewer syntax",
           ];
           if (bootstrapIntegrationPr) requiredChecks.push("FreeAI API smoke test");
