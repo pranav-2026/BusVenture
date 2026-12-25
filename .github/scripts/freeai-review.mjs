@@ -90,7 +90,6 @@ async function callFreeAI() {
           model: "auto/coding:free",
           messages: [{ role: "system", content: system }, { role: "user", content: user }],
           max_tokens: 4500,
-          temperature: 0.1,
         }),
         signal: AbortSignal.timeout(120000),
       });
