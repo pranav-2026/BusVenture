@@ -94,6 +94,8 @@ jobs:
               name: 'FreeAI independent review',
               head_sha: sha,
               status: 'completed',
+              started_at: new Date().toISOString(),
+              completed_at: new Date().toISOString(),
               conclusion,
               external_id: String(process.env.GITHUB_RUN_ID),
               details_url: `https://github.com/${process.env.GH_REPO}/actions/runs/${process.env.GITHUB_RUN_ID}`,
