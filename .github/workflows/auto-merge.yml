@@ -128,20 +128,4 @@ jobs:
           if (!merge?.merged) throw new Error(`Merge did not complete: ${merge?.message || "unknown result"}`);
           console.log(`Merged PR #${number} after all configured checks and independent reviews passed.`);
 
-          // GITHUB_TOKEN-triggered merges do not start normal push/PR workflows.
-          // Explicit workflow_dispatch starts the next roadmap iteration safely.
-          const dispatch = await fetch(
-            `${api}/repos/${repo}/actions/workflows/roadmap-autonomous.lock.yml/dispatches`,
-            {
-              method: "POST",
-              headers,
-              body: JSON.stringify({ ref: "main" }),
-            },
-          );
-          if (!dispatch.ok) {
-            console.error(`PR merged, but immediate roadmap dispatch failed with HTTP ${dispatch.status}.`);
-            process.exitCode = 1;
-          } else {
-            console.log("Dispatched the next autonomous roadmap cycle.");
-          }
           NODE
