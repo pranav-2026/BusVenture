@@ -13,7 +13,7 @@ The roadmap workflow keeps the Copilot CLI tool harness but routes inference to 
 - Credential: repository Actions secret `FREEAI_API_KEY`
 - Wire API: OpenAI Chat Completions
 
-The workflow sets `COPILOT_PROVIDER_BASE_URL`, `COPILOT_PROVIDER_API_KEY`, `COPILOT_PROVIDER_TYPE=openai`, `COPILOT_PROVIDER_WIRE_API=completions`, and the exact FreeAI model ID. Model-catalog resolution is disabled so the BYOK model ID is passed through unchanged. The API key is held by the Agentic Workflows proxy and is not exposed as a prompt or ordinary agent environment variable.
+The workflow sets `COPILOT_PROVIDER_BASE_URL`, `COPILOT_PROVIDER_API_KEY`, `COPILOT_PROVIDER_TYPE=openai`, `COPILOT_PROVIDER_WIRE_API=completions`, and disables model-catalog resolution. The Copilot-facing provider/model alias is `freeai/coding`; `COPILOT_PROVIDER_WIRE_MODEL` maps it to FreeAI's upstream model ID `auto/coding:free`. This distinction is intentional and follows FreeAI's GitHub Copilot CLI integration example. Agentic Workflows keeps the real provider key in its API proxy and exposes only a dummy key to the agent process.
 
 This removes the roadmap implementation agent dependency on the GitHub Copilot utility-model quota that caused the previous HTTP 429 failure. It does not guarantee provider capacity: FreeAI may return 429/503 when upstream model capacity is unavailable. Follow Retry-After when present and stop safely rather than switching to a paid provider.
 
@@ -31,7 +31,7 @@ For visual work, the UI/UX specialist must provide screen hierarchy, typography,
 
 The official `cheaper-inference/freeai-skill` is designed for narrow delegated work: test-case drafts, second opinions on selected PR hunks, documentation examples, focused code explanations, independent bug hypotheses and repetitive refactor patterns. Its helper reads only standard input, does not scan a repository or apply edits, caps prompts at 16 KiB and outputs at 2,048 tokens, and requires a separate `FREEAI_API_KEY` in the calling agent environment. For private excerpts it requires an offline preview, an exact digest and explicit approval; it warns that some upstream providers may train on prompts.
 
-The GitHub Agentic Workflows BYOK proxy intentionally keeps the FreeAI key outside the agent container. Therefore, BusVenture does not install or invoke the helper in a way that would expose the key to the coding agent. Instead, the workflow adopts the skill safe operating pattern: narrow specialist assignments, minimum necessary context, no secrets/personal/production data, independent hypotheses, bounded test drafts, and local verification by the orchestrator. FreeAI API itself is the implementation model; the skill methodology improves how specialist work is delegated and checked.
+The GitHub Agentic Workflows BYOK proxy intentionally keeps the real FreeAI key outside the agent container. The helper expects `FREEAI_API_KEY` inside the calling agent environment, so directly installing and invoking it from the sandbox would require exposing the real key and would defeat this credential-isolation control. BusVenture therefore does not run the helper inside the coding agent. Instead, it applies the skill's useful operating pattern through specialist sub-agents and the independent reviewer: narrow tasks, minimum necessary context, no secrets/personal/production data, independent hypotheses, bounded test drafts, and local verification by the orchestrator. FreeAI API itself is the implementation model; the skill's methodology improves task delegation and checking. Use the helper only in a separately isolated CI step if a future workflow can pass reviewed public/synthetic prompts without exposing the key to the agent.
 
 ## Cadence and workflow
 
@@ -56,7 +56,7 @@ QA correction work is limited to verified defects on the same eligible roadmap P
 
 ## Cost and 24/7 availability
 
-FreeAI documents no per-minute or daily API request limits for its API, but available model capacity can vary. GitHub Actions minutes, concurrency, schedule delays, provider outages and repository limits still apply. Hourly scheduling plus immediate post-merge dispatch is the highest cadence adopted here without creating overlapping product work or wasting inference while a PR is already active. It is not a continuous 24/7 runner and no unlimited execution is promised.
+FreeAI documents no per-minute or daily API request limits for its API, but available model capacity can vary. GitHub Actions minutes, concurrency, schedule delays, provider outages and repository limits still apply. Hourly scheduling plus immediate post-merge dispatch is the highest cadence adopted here without creating overlapping product work or wasting inference while a PR is already active. It is not a continuous 24/7 runner and no unlimited execution is promised. FreeAI states there are no per-minute or daily API request caps, but the selected upstream model can still be unavailable or return HTTP 429/503; follow `Retry-After` and do not silently switch to a paid model.
 
 No paid model fallback, paid API, billing change, paid subscription or unexpected recurring cost is allowed.
 
