@@ -9,8 +9,8 @@ on:
       - BusVenture independent pull request reviewer
       - FreeAI independent PR review
     types: [completed]
-  check_run:
-    types: [completed]
+  schedule:
+    - cron: "*/10 * * * *"
   pull_request:
     types: [closed]
 
@@ -40,11 +40,7 @@ jobs:
           gh workflow run freeai-review.yml --ref main
 
   gate-and-merge:
-    if: >-
-      github.event_name == 'workflow_run' ||
-      (github.event_name == 'check_run' &&
-       github.event.check_run.app.slug == 'kilo-code-bot' &&
-       github.event.check_run.pull_requests[0] != null)
+    if: github.event_name == 'workflow_run' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -54,17 +50,14 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_EVENT_PATH: ${{ github.event_path }}
           GITHUB_API_URL: ${{ github.api_url }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
         run: |
           node --input-type=module <<'NODE'
           import fs from "node:fs";
 
           const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
-          const prs = event.workflow_run?.pull_requests || event.check_run?.pull_requests || [];
-          const number = prs[0]?.number;
-          if (!number) {
-            console.log("No associated pull request; nothing to merge.");
-            process.exit(0);
-          }
+          const prs = event.workflow_run?.pull_requests || [];
+          let number = prs[0]?.number;
 
           const api = process.env.GITHUB_API_URL || "https://api.github.com";
           const repo = process.env.GITHUB_REPOSITORY;
@@ -86,6 +79,21 @@ jobs:
             return response.json();
           }
 
+          const allowedPrefixes = ["roadmap-agent/", "agent/", "freeai-agent/", "automation/phase-1"];
+          if (!number && process.env.GITHUB_EVENT_NAME === "schedule") {
+            const openPulls = await request("/pulls?state=open&per_page=100");
+            const candidate = openPulls.find(item =>
+              item.base?.ref === "main" && !item.draft &&
+              item.head?.repo?.full_name === repo &&
+              allowedPrefixes.some(prefix => item.head.ref.startsWith(prefix))
+            );
+            number = candidate?.number;
+          }
+          if (!number) {
+            console.log("No eligible agent pull request to merge.");
+            process.exit(0);
+          }
+
           const pr = await request(`/pulls/${number}`);
           if (pr.state !== "open" || pr.draft || pr.base?.ref !== "main" ||
               pr.head?.repo?.full_name !== repo || pr.mergeable !== true) {
@@ -94,8 +102,7 @@ jobs:
           }
 
           const branch = pr.head.ref;
-          const eligible = ["roadmap-agent/", "agent/", "freeai-agent/", "automation/phase-1"]
-            .some(prefix => branch.startsWith(prefix));
+          const eligible = allowedPrefixes.some(prefix => branch.startsWith(prefix));
           if (!eligible) {
             console.log(`Branch ${branch} is outside the auto-merge allowlist; no merge.`);
             process.exit(0);
