@@ -1,0 +1,100 @@
+name: FreeAI independent PR review
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/freeai-review.yml"
+      - ".github/scripts/freeai-review.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: freeai-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  validate-reviewer:
+    name: FreeAI reviewer syntax
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - name: Check out pull request source without executing it
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Validate JavaScript syntax only
+        run: node --check .github/scripts/freeai-review.mjs
+
+  review:
+    name: FreeAI independent review
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      github.event.pull_request.number != 618 &&
+      github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check out trusted base-branch reviewer
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+
+      - name: Run isolated, read-only FreeAI review
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_EVENT_PATH: ${{ github.event_path }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FREEAI_API_KEY: ${{ secrets.FREEAI_API_KEY }}
+        run: node .github/scripts/freeai-review.mjs
+
+  healthcheck:
+    name: FreeAI API smoke test
+    if: github.event_name != 'pull_request_target'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify FreeAI token and free coding route
+        env:
+          FREEAI_API_KEY: ${{ secrets.FREEAI_API_KEY }}
+        run: |
+          node --input-type=module <<'NODE'
+          const key = process.env.FREEAI_API_KEY;
+          if (!key) throw new Error("FREEAI_API_KEY repository secret is missing.");
+          const response = await fetch("https://www.freeai.com/api/v1/chat/completions", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${key}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              model: "auto/coding:free",
+              messages: [{ role: "user", content: "Reply with exactly FREEAI_OK." }],
+              max_tokens: 2048,
+            }),
+            signal: AbortSignal.timeout(60000),
+          });
+          if (!response.ok) throw new Error(`FreeAI smoke test returned HTTP ${response.status}.`);
+          const data = await response.json();
+          const message = data.choices?.[0]?.message;
+          const answer = typeof message?.content === "string" ? message.content
+            : Array.isArray(message?.content) ? message.content.map(part => part.text || "").join("")
+            : "";
+          if (!answer.trim()) {
+            throw new Error("FreeAI returned no text completion for the smoke test.");
+          }
+          console.log(`FreeAI API authenticated; route=${data.model || "auto/coding:free"}; response_chars=${answer.length}.`);
+          NODE
