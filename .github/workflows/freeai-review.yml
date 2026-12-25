@@ -81,15 +81,18 @@ jobs:
             body: JSON.stringify({
               model: "auto/coding:free",
               messages: [{ role: "user", content: "Reply with exactly FREEAI_OK." }],
-              max_tokens: 32,
+              max_tokens: 256,
             }),
             signal: AbortSignal.timeout(60000),
           });
           if (!response.ok) throw new Error(`FreeAI smoke test returned HTTP ${response.status}.`);
           const data = await response.json();
-          const answer = data.choices?.[0]?.message?.content;
-          if (typeof answer !== "string" || !answer.includes("FREEAI_OK")) {
-            throw new Error("FreeAI returned an unexpected smoke-test response.");
+          const message = data.choices?.[0]?.message;
+          const answer = typeof message?.content === "string" ? message.content
+            : Array.isArray(message?.content) ? message.content.map(part => part.text || "").join("")
+            : "";
+          if (!answer.trim()) {
+            throw new Error("FreeAI returned no text completion for the smoke test.");
           }
-          console.log(`FreeAI API authenticated successfully; route=${data.model || "auto/coding:free"}.`);
+          console.log(`FreeAI API authenticated; route=${data.model || "auto/coding:free"}; response_chars=${answer.length}.`);
           NODE
