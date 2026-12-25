@@ -12,7 +12,7 @@ for (const name of required) {
 
 const [owner, repo] = process.env.GITHUB_REPOSITORY.split("/");
 const event = JSON.parse(await (await import("node:fs/promises")).readFile(process.env.GITHUB_EVENT_PATH, "utf8"));
-const pr = event.pull_request || event.workflow_run?.pull_requests?.[0];
+const pr = event.pull_request;
 if (!pr?.number) {
   console.error("Refusing review: no associated pull request was provided by the trusted workflow event.");
   process.exit(1);
@@ -53,7 +53,7 @@ async function gh(path, options = {}) {
 }
 
 const prDetails = await (await gh(`/pulls/${pr.number}`)).json();
-const expectedHead = pr.head?.sha || event.workflow_run?.head_sha || null;
+const expectedHead = pr.head?.sha || null;
 if (expectedHead && prDetails.head?.sha !== expectedHead) {
   throw new Error("Pull request head changed after the triggering CI run; refusing to review a different commit.");
 }
