@@ -20,10 +20,10 @@ engine:
     COPILOT_PROVIDER_API_KEY: ${{ secrets.FREEAI_API_KEY }}
     COPILOT_PROVIDER_TYPE: openai
     COPILOT_PROVIDER_WIRE_API: completions
-    COPILOT_MODEL: "auto/coding:free"
-    COPILOT_PROVIDER_MODEL_ID: "auto/coding:free"
+    COPILOT_MODEL: "freeai/coding"
+    COPILOT_PROVIDER_MODEL_ID: "freeai/coding"
     COPILOT_PROVIDER_WIRE_MODEL: "auto/coding:free"
-model: "auto/coding:free"
+model: "freeai/coding"
 model-routing: false
 max-turns: 30
 timeout-minutes: 55
