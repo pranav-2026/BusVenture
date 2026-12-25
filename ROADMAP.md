@@ -10,15 +10,15 @@
 
 ## Phase 1 — AI automation and autonomous development
 - Establish GitHub Agentic Workflows with a pinned compiler and generated lock files.
-- Add a daily scheduled autonomous roadmap agent that selects and implements the next unfinished objective without a user-created issue or command; retain issue-triggered implementation only as an optional fallback.
+- Add an hourly scheduled autonomous roadmap agent that selects and implements the next unfinished objective without a user-created issue or command; use FreeAI BYOK through the Copilot CLI harness; retain issue-triggered implementation only as an optional fallback.
 - Add automatic issue triage and advisory PR review, plus deterministic CI, dependency audit and CodeQL.
 - Keep agent execution read-only and route GitHub writes through constrained safe outputs.
 - Add dependency update proposals, dependency review and CodeQL analysis.
 - Document AI credentials, usage limits, role boundaries and operational procedures.
-- Exit criteria: compiler validation passes, generated workflows are committed, application CI is green, and AI workflows authenticate successfully after the owner configures the Copilot secret.
+- Exit criteria: compiler validation passes, generated workflows are committed, application CI is green, and AI workflows authenticate successfully using the existing FREEAI_API_KEY and GH_AW_GITHUB_TOKEN secrets.
 
 ## Phase 2 — Platform foundation
-- Build responsive application shell and shared design system.
+- Build responsive application shell and shared design system with a professional, product-specific visual language, consistent light/dark themes, accessibility and mobile-first states; use the UI/UX specialist for screen specifications and visual QA.
 - Implement database schema/migrations and isolated development environment.
 - Implement authentication, account verification and role-based access.
 - Add audit and operational foundations.

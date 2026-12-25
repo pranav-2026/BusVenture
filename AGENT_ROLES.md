@@ -1,71 +1,60 @@
 # BusVenture AI Team and Workflow Roles
 
-BusVenture uses scheduled GitHub Agentic Workflows and deterministic GitHub Actions. Separate workflow roles may use the same configured Copilot entitlement; they are not separate paid subscriptions or independent human reviewers.
+## Coordination model
 
-## 1. Autonomous roadmap product engineer
-**Trigger:** Daily schedule at 04:00 India Standard Time; no user-created issue or slash command required.
+BusVenture uses one autonomous roadmap orchestrator with focused specialist sub-agents. The specialists run read-only analysis; the orchestrator is the sole writer, integrates their findings, implements one vertical slice, runs checks and opens one PR. This prevents simultaneous edits to shared files and conflicting branches.
 
-**Responsibilities:** read the product documents and roadmap, inspect actual implementation, select the next unfinished dependency-ready objective, plan, implement one bounded vertical slice, add tests, run QA and open a PR.
+The roadmap workflow uses the Copilot CLI as its tool harness with FreeAI BYOK inference. The Copilot provider/model alias is `freeai/coding`; it maps to FreeAI's upstream wire model `auto/coding:free`. The separate FreeAI review workflow and Kilo Code Review provide independent review signals. These roles share configured free-tier services; they are not separate subscriptions or guaranteed independent capacity pools.
 
-**Authority:** read-only repository access during agent execution; changes submitted through constrained PR safe output. No direct main push, approval, merge or deployment. Stops competing work while a product PR awaits human review.
+## Specialist roles
 
-## 2. Product/issue triage
-**Trigger:** Issue opened or reopened; `[aw]` workflow-generated reports are excluded.
+| Role | Responsibility | Write authority |
+|---|---|---|
+| Product planner / orchestrator | Select the next dependency-ready roadmap item, define acceptance criteria, coordinate specialists, implement and integrate one complete vertical slice. | Sole product writer; PR safe output only. |
+| UI/UX designer | Create high-fidelity, product-specific screen briefs and design tokens: restrained red brand accent, deep ink/dark and clean light themes, typography, spacing, responsive layouts, interaction states, accessibility and travel-specific visual hierarchy. | Read-only analysis. |
+| Frontend engineer | React/TypeScript component architecture, client state, responsive behavior, accessibility and frontend tests. | Read-only analysis. |
+| Backend engineer | Cloudflare Workers + Hono routes, validation, authz, service boundaries, idempotency and API tests. | Read-only analysis. |
+| Database engineer | Neon PostgreSQL, Drizzle schema, versioned migrations, constraints, indexes, transaction design and data integrity. | Read-only analysis. |
+| QA engineer | Unit/integration/e2e test strategy, regression cases, concurrency tests, build/typecheck and measurable acceptance criteria. | Read-only analysis. |
+| Security engineer | Threat modeling, authentication, role/tenant isolation, input validation, privacy, secrets, rate limits and security tests. | Read-only analysis. |
 
-**Responsibilities:** classify requests, estimate priority, identify missing details and propose acceptance criteria.
+Specialists may be invoked in parallel for non-overlapping analysis. Their assigned role is analysis-only; they must not edit files, run mutating commands, create branches or submit PRs. Copilot sub-agents inherit the parent workflow's tool and sandbox policy rather than receiving an independent OS-enforced read-only sandbox. The orchestrator is the only role assigned to write code, resolves conflicting recommendations and applies all changes in one coherent implementation.
 
-**Authority:** read issue/repository context and post a triage comment. No code changes, assignments or issue closure.
+## Automation and review roles
 
-## 3. Optional issue implementation worker
-**Trigger:** Repository owner comments /agent implement on a non-PR issue.
+### Autonomous roadmap developer
+- Runs hourly and is also dispatched after a successful product PR merge.
+- Selects the earliest incomplete, dependency-ready objective; checks implementation evidence; delivers one bounded vertical slice.
+- Uses FreeAI BYOK for implementation inference (`freeai/coding` alias → `auto/coding:free` wire model); no paid fallback or GitHub Copilot utility-model quota dependency.
+- Opens one [roadmap-agent] PR and pauses competing product work while it is open.
 
-**Responsibilities:** implement a bounded issue task, add tests and open a PR.
+### Independent reviewers
+- **FreeAI reviewer:** read-only patch review; posts evidence-backed findings and a CLEAR/BLOCK verdict.
+- **Kilo Code Review:** independent mandatory review gate.
+- **Copilot reviewer:** supplementary/advisory only when its free inference is available.
+- Reviewers do not edit code, approve, merge or deploy.
 
-**Authority:** optional manual fallback only. It is not needed for autonomous roadmap development. No merge or deployment.
+### QA correction worker
+- Verifies concrete review findings and failed checks.
+- Fixes only confirmed issues on the same eligible roadmap PR, adds regression tests and reruns CI.
+- Cannot create a competing PR, approve, merge or deploy.
 
-## 4. Quality reviewer
-**Trigger:** Pull request opened, reopened, marked ready or updated.
+### Deterministic CI and security
+- Typecheck, automated tests, production build, npm dependency audit, dependency review and CodeQL.
+- Missing, pending, failed, cancelled or skipped mandatory checks block auto-merge.
 
-**Responsibilities:** review correctness, security, data integrity, tests and maintainability; post actionable findings.
+### Trusted merge gate
+- May automatically merge allowlisted same-repository agent PRs only after CI, dependency audit, CodeQL, Kilo and FreeAI independent review gates pass.
+- Uses a head-SHA check and fails closed on missing evidence.
+- Does not deploy, access production resources or enable billing.
 
-**Authority:** read-only; COMMENT only. It cannot approve, request changes, push code or merge. Its review is advisory.
+### Production boundary
+Production deployment, live payment activation, billing changes and production data/resource mutations remain explicitly approval-gated.
 
-## 5. Autonomous PR correction and QA follow-through
-**Trigger:** An AI review is submitted or CI, dependency audit or CodeQL completes with failure.
+## Execution cadence and limits
 
-**Responsibilities:** identify the matching roadmap-agent PR, verify actionable review findings or failing checks, fix only confirmed defects, add regression tests, rerun checks and push a correction to the same PR.
-
-**Authority:** constrained push-to-pull-request-branch safe output, limited to PRs titled with the [roadmap-agent] prefix. No new PR for a correction, no merge or deployment. It does nothing when there are no actionable findings.
-
-## 6. Deterministic CI and security checks
-**Trigger:** Pull request, main-branch push or scheduled scan.
-
-**Responsibilities:** typecheck, tests, build, npm audit and CodeQL analysis.
-
-**Authority:** checks only; no application secrets or production access.
-
-## 7. Dependency maintenance
-**Trigger:** Weekly Dependabot schedule.
-
-**Responsibilities:** propose grouped npm and GitHub Actions dependency updates as PRs.
-
-**Authority:** proposes updates; does not auto-merge them.
-
-## Autonomous lifecycle
-1. The daily roadmap agent wakes automatically.
-2. It reads the roadmap and product documents, inspects code and open PRs, and chooses the next unfinished objective.
-3. It implements one bounded increment, tests it and opens a PR.
-4. CI, dependency audit, CodeQL and advisory AI review run.
-5. The correction agent fixes verified review findings and CI/security failures on the same roadmap-agent PR.
-6. The roadmap agent pauses competing product work until the human reviews/merges or closes the PR.
-7. After the PR is merged, the next scheduled run continues from the updated roadmap/code.
-8. Production deployment remains separately approval-gated.
-
-## Cost and trust boundaries
-- Copilot inference uses the built-in GitHub Actions token with `copilot-requests: write`; `GH_AW_GITHUB_TOKEN` is separate and reserved for trusted compiler and isolated safe-output writes.
-- Copilot Free inference/agent usage is limited and may be exhausted. No paid upgrade or billing is authorized.
-- GitHub Actions minutes and concurrency are subject to account/repository quotas.
-- No workflow can guarantee uninterrupted free execution.
-- Agentic workflows run with least privilege. Issue/PR content and source code are untrusted.
-- No agent can access production secrets, production databases or payment credentials.
-- AI review is advisory, not proof of correctness or a replacement for human review.
+- Roadmap idle cadence: hourly.
+- After a successful product PR merge: compiler validates and then dispatches the next roadmap cycle.
+- A single active product PR prevents competing implementation work.
+- GitHub Actions concurrency, repository quotas, provider model capacity and temporary outages still apply. FreeAI documents no per-minute/daily API request cap, but no free service guarantees continuous 24/7 inference.
+- No paid API, paid model fallback, paid subscription or billing enablement is permitted.

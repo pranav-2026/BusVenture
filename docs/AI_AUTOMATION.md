@@ -2,59 +2,68 @@
 
 ## Overview
 
-BusVenture's primary development loop is a scheduled autonomous roadmap agent. It runs daily at 04:00 India Standard Time, reads the roadmap and product documents, inspects the actual codebase and open PRs, selects the next unfinished dependency-ready objective, implements one bounded increment, adds tests, runs QA and opens a PR. No human-created issue, slash command or manual workflow dispatch is required to start this loop.
+BusVenture's existing GitHub Agentic Workflows remain the orchestration layer. The scheduled roadmap workflow runs hourly and is also dispatched immediately after a successful product PR merge. It chooses the next unfinished dependency-ready roadmap objective, coordinates specialist analysis, implements one bounded increment, tests it and opens one PR. It pauses while an active product PR awaits automated checks and reviews.
 
-The agentic workflow sources are `.github/workflows/roadmap-autonomous.md`, `.github/workflows/pr-review.md`, `.github/workflows/pr-autofix.md`, `.github/workflows/agent-implement.md` and `.github/workflows/issue-triage.md`. GitHub Agentic Workflows compiles each Markdown source into a generated `.lock.yml` file. Do not hand-edit generated lock files.
+## Implementation inference: FreeAI BYOK
 
-## One-time setup: repository write token
+The roadmap workflow keeps the Copilot CLI tool harness but routes inference to FreeAI's documented OpenAI-compatible Chat Completions endpoint:
 
-Copilot inference uses the built-in GitHub Actions token. Every Copilot-powered workflow declares `copilot-requests: write`; no separate `COPILOT_GITHUB_TOKEN` secret or personal inference token is required. The workflows set top-level `model-routing: false` to avoid a provider/router catalogue mismatch that caused `no_route` failures, while retaining the Copilot CLI's normal model selection.
+- Base URL: `https://www.freeai.com/api/v1`
+- Model route: `auto/coding:free`
+- Credential: repository Actions secret `FREEAI_API_KEY`
+- Wire API: OpenAI Chat Completions
 
-The only required repository secret is `GH_AW_GITHUB_TOKEN`:
+The workflow sets `COPILOT_PROVIDER_BASE_URL`, `COPILOT_PROVIDER_API_KEY`, `COPILOT_PROVIDER_TYPE=openai`, `COPILOT_PROVIDER_WIRE_API=completions`, and disables model-catalog resolution. The Copilot-facing provider/model alias is `freeai/coding`; `COPILOT_PROVIDER_WIRE_MODEL` maps it to FreeAI's upstream model ID `auto/coding:free`. This distinction is intentional and follows FreeAI's GitHub Copilot CLI integration example. Agentic Workflows keeps the real provider key in its API proxy and exposes only a dummy key to the agent process.
 
-1. Create a fine-grained personal access token restricted to this repository.
-2. Grant Repository permissions → Contents: Read and write and Workflows: Read and write.
-3. Add it under repository Settings → Secrets and variables → Actions as `GH_AW_GITHUB_TOKEN`.
-4. This token is used only by the trusted compiler workflow and isolated safe-output jobs to commit generated workflow/npm lock files and trigger CI on agent-created PRs. It is never passed to the AI agent.
+This removes the roadmap implementation agent dependency on the GitHub Copilot utility-model quota that caused the previous HTTP 429 failure. It does not guarantee provider capacity: FreeAI may return 429/503 when upstream model capacity is unavailable. Follow Retry-After when present and stop safely rather than switching to a paid provider.
 
-Never paste tokens into source files, issues, comments, chat messages or logs. Do not grant the compiler token account-wide or production access.
+The existing `FREEAI_API_KEY` secret is reused; never print, read or request its value. Do not add another key or change billing.
 
-## Autonomous roadmap development
+## Specialist team and conflict prevention
 
-- Schedule: daily at 04:00 India Standard Time (22:30 UTC).
-- The agent reads AGENTS.md, ROADMAP.md, docs/PRD.md, docs/WIREFRAMES.md, docs/ERD.md, docs/API.md, PRODUCT_SPEC.md, ARCHITECTURE.md and SECURITY.md.
-- It inspects the current code, tests and open PRs before choosing work.
-- It chooses the earliest incomplete, dependency-ready roadmap objective, verifies it is not already implemented, and delivers one bounded vertical slice.
-- It adds tests, runs typecheck/tests/build and opens a PR with acceptance criteria and evidence.
-- It pauses competing product work while a product PR awaits human review/merge.
-- It never pushes to main, approves, merges or deploys.
+The roadmap workflow contains read-only specialist roles: UI/UX designer, React/TypeScript frontend engineer, Cloudflare Workers + Hono backend engineer, Neon PostgreSQL + Drizzle database engineer, QA/test engineer, and application security engineer.
 
-The existing owner-triggered /agent implement workflow remains only as an optional manual fallback. It is not required for normal roadmap progress.
+The orchestrator may ask independent specialists to analyze separate concerns in parallel. Specialists return evidence, design recommendations, risks and test cases only. They do not edit files, run mutating commands, create branches or submit PRs. The main orchestrator is the sole writer and integrator. This avoids simultaneous edits and conflicting branches while retaining specialist review.
 
-## PR review and QA
+For visual work, the UI/UX specialist must provide screen hierarchy, typography, spacing/color tokens, responsive layouts, light/dark behavior, interaction states, accessibility and loading/empty/error states before frontend implementation. The goal is a polished, distinctive travel platform—not a generic AI dashboard.
 
-When a PR is opened or updated, the AI reviewer checks correctness, security, data integrity, tests and maintainability. It is COMMENT-only and advisory; it cannot approve or merge. Deterministic CI, dependency audit and CodeQL provide independent checks. The autonomous worker must run its own tests before opening a PR and must report exact results.
+## FreeAI skill analysis and usage
 
-Issue triage runs only for newly opened or reopened user issues. It explicitly ignores `[aw]` workflow-generated reports, and automatic failure/detection issue reporting is suppressed to prevent recursive issue floods. Full failure diagnostics remain available in GitHub Actions run logs. After this PR is merged, `cleanup-agent-noise.yml` automatically closes historical `[aw]` failure/detection reports using strict generated-report markers; it leaves ordinary user issues untouched.
+The official `cheaper-inference/freeai-skill` is designed for narrow delegated work: test-case drafts, second opinions on selected PR hunks, documentation examples, focused code explanations, independent bug hypotheses and repetitive refactor patterns. Its helper reads only standard input, does not scan a repository or apply edits, caps prompts at 16 KiB and outputs at 2,048 tokens, and requires a separate `FREEAI_API_KEY` in the calling agent environment. For private excerpts it requires an offline preview, an exact digest and explicit approval; it warns that some upstream providers may train on prompts.
 
-The revised reviewer is active on the bootstrap PR itself (PR #7) as a validation run, so the bootstrap and subsequent PRs are reviewed. It is COMMENT-only and advisory; a clean review is not a substitute for human approval.
+The GitHub Agentic Workflows BYOK proxy intentionally keeps the real FreeAI key outside the agent container. The helper expects `FREEAI_API_KEY` inside the calling agent environment, so directly installing and invoking it from the sandbox would require exposing the real key and would defeat this credential-isolation control. BusVenture therefore does not run the helper inside the coding agent. Instead, it applies the skill's useful operating pattern through specialist sub-agents and the independent reviewer: narrow tasks, minimum necessary context, no secrets/personal/production data, independent hypotheses, bounded test drafts, and local verification by the orchestrator. FreeAI API itself is the implementation model; the skill's methodology improves task delegation and checking. Use the helper only in a separately isolated CI step if a future workflow can pass reviewed public/synthetic prompts without exposing the key to the agent.
 
-## Deterministic checks and maintenance
+## Cadence and workflow
 
-- CI: TypeScript typecheck, automated tests and production build.
-- Dependency Audit: npm audit --audit-level=high.
-- CodeQL: pull-request and scheduled static security analysis.
-- Dependabot: weekly grouped npm and GitHub Actions update proposals.
-- Agentic compiler: pinned gh-aw v1.5.0, strict validation and generated lock files. Copilot workflows pin the Copilot-supported `gpt-4.1` model, disable automatic routing, and declare same-provider `gpt-4o-mini` fallback for transient upstream errors. The runtime selector's eligible-provider list omitted Copilot, so unpinned `auto` selection failed even though Copilot's model catalogue was available. The compiled locks now carry this exact model and fallback configuration.
+- Idle schedule: hourly.
+- Merge continuation: after a product PR merges, the trusted compiler runs on main and dispatches the next roadmap cycle only after successful compilation.
+- Only one active product implementation PR is allowed at a time.
+- The roadmap agent never pushes directly to main, approves, merges or deploys.
+- An optional owner-triggered `/agent implement` worker remains a manual fallback.
 
-## Free-tier limitations
+## Reviews and quality gates
 
-The schedule is automatic, but execution is not unlimited. GitHub Actions minutes/concurrency and Copilot Free inference/agent usage are subject to quotas, eligibility and provider policy. If a quota is exhausted or authentication fails, the agent must stop safely. No paid model fallback, billing enablement or subscription is authorized. This setup cannot promise continuous 24/7 work for free.
+The trusted auto-merge gate may merge an allowlisted same-repository product PR only after all required evidence is successful:
+1. Typecheck, tests and production build.
+2. Dependency audit and dependency review.
+3. CodeQL security analysis.
+4. Kilo Code Review.
+5. FreeAI independent PR review.
+
+The Copilot reviewer is supplementary and does not block a merge when its own free inference is unavailable. The FreeAI independent-review workflow runs directly on pull-request events, so its native check is attached to the exact PR head SHA. Its result must be successful, and Kilo Code Review must also pass. Missing, pending, failed, cancelled or skipped mandatory checks block auto-merge. Review agents cannot approve, merge or deploy.
+
+QA correction work is limited to verified defects on the same eligible roadmap PR. No competing PR is created for corrections.
+
+## Cost and 24/7 availability
+
+FreeAI documents no per-minute or daily API request limits for its API, but available model capacity can vary. GitHub Actions minutes, concurrency, schedule delays, provider outages and repository limits still apply. Hourly scheduling plus immediate post-merge dispatch is the highest cadence adopted here without creating overlapping product work or wasting inference while a PR is already active. It is not a continuous 24/7 runner and no unlimited execution is promised. FreeAI states there are no per-minute or daily API request caps, but the selected upstream model can still be unavailable or return HTTP 429/503; follow `Retry-After` and do not silently switch to a paid model.
+
+No paid model fallback, paid API, billing change, paid subscription or unexpected recurring cost is allowed.
 
 ## Governance and production boundary
 
-Human review/approval remains required for PR merges. The AI reviewer cannot approve. No agent may access production credentials/data, alter production resources, enable live payments or deploy. Production release requires explicit approval.
+The trusted merge gate may merge eligible PRs automatically after the required deterministic and independent review gates pass. Product agents cannot merge or deploy. Production deployment, production data/resource changes, live payment activation and billing changes remain explicitly approval-gated.
 
 ## Compilation
 
-The compiler workflow runs when agentic Markdown sources change. It strictly compiles, refreshes the npm lockfile, runs application checks and commits generated lock files using GH_AW_GITHUB_TOKEN. The manual Run workflow control is available after the workflow is present on the default branch. During bootstrap, qualifying pushes to the phase branch trigger compilation automatically.
+Edit the Markdown workflow sources, never generated `.lock.yml` files. The pinned compiler validates sources strictly, refreshes the generated workflow locks, runs typecheck/tests/build and dependency audit, then commits generated workflow lock files through the trusted `GH_AW_GITHUB_TOKEN`. Branch compilation must not dispatch the main-branch roadmap worker; post-merge compilation on main does.
