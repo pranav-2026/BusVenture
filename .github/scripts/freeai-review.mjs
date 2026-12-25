@@ -72,6 +72,17 @@ for (const pattern of residualCredentialPatterns) {
   }
 }
 if (redactionCount) console.log("Redacted " + redactionCount + " credential-like pattern(s) from the patch before external review.");
+// Generated workflow lockfiles are compiler output; review their source definitions instead.
+const patchSections = diff.split(/(?=^diff --git )/m);
+const reviewSections = patchSections.filter(section =>
+  !/^diff --git a\\/\.github\\/workflows\\/.*\\.lock\\.yml/m.test(section) &&
+  !/^diff --git a\\/package-lock\\.json/m.test(section)
+);
+if (reviewSections.length !== patchSections.length) {
+  console.log("Excluded generated lockfile diffs from the FreeAI review input.");
+}
+diff = reviewSections.join("\\n");
+
 if (!diff.trim()) {
   console.log("No patch content available; skipping FreeAI review.");
   process.exit(0);
@@ -119,7 +130,7 @@ async function callFreeAI() {
         body: JSON.stringify({
           model: "cheaperinference/nemotron-3.5-lightning-free",
           messages: [{ role: "system", content: system }, { role: "user", content: user }],
-          max_tokens: 2048,
+          max_tokens: 8192,
         }),
         signal: AbortSignal.timeout(120000),
       });
