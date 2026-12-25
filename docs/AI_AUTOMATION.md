@@ -9,11 +9,12 @@ BusVenture's existing GitHub Agentic Workflows remain the orchestration layer. T
 The roadmap workflow keeps the Copilot CLI tool harness but routes inference to FreeAI's documented OpenAI-compatible Chat Completions endpoint:
 
 - Base URL: `https://www.freeai.com/api/v1`
-- Model route: `auto/coding:free`
+- FreeAI coding route: `auto/coding:free` (pinned resolved model: `cheaperinference/nemotron-3.5-lightning-free`)
 - Credential: repository Actions secret `FREEAI_API_KEY`
 - Wire API: OpenAI Chat Completions
+- Runtime model ID: `cheaperinference/nemotron-3.5-lightning-free` for `engine.model`, `COPILOT_MODEL` and `COPILOT_PROVIDER_WIRE_MODEL`; leave `COPILOT_PROVIDER_MODEL_ID` unset. FreeAI's `auto/coding:free` router resolved to this catalog model in the first probe.
 
-The workflow sets `COPILOT_PROVIDER_BASE_URL`, `COPILOT_PROVIDER_API_KEY`, `COPILOT_PROVIDER_TYPE=openai`, `COPILOT_PROVIDER_WIRE_API=completions`, and disables model-catalog resolution. The Copilot-facing provider/model alias is `freeai/coding`; `COPILOT_PROVIDER_WIRE_MODEL` maps it to FreeAI's upstream model ID `auto/coding:free`. This distinction is intentional and follows FreeAI's GitHub Copilot CLI integration example. Agentic Workflows keeps the real provider key in its API proxy and exposes only a dummy key to the agent process.
+The workflow sets `COPILOT_PROVIDER_BASE_URL`, `COPILOT_PROVIDER_API_KEY`, `COPILOT_PROVIDER_TYPE=openai`, `COPILOT_PROVIDER_WIRE_API=completions`, and disables model-catalog resolution. FreeAI's `auto/coding:free` router resolved to `cheaperinference/nemotron-3.5-lightning-free` in the first BYOK probe. GitHub Agentic Workflows model tokens reject colons, so the workflow pins that exact catalog model ID in `engine.model`, `COPILOT_MODEL` and `COPILOT_PROVIDER_WIRE_MODEL`. `COPILOT_PROVIDER_MODEL_ID` is deliberately unset so it defaults to `COPILOT_MODEL`. The `freeai/coding` alias shown in FreeAI's standalone Copilot `providers.json` example is not the model ID to use with this GH-AW proxy. Agentic Workflows keeps the real provider key in its API proxy and exposes only a dummy key to the agent process.
 
 This removes the roadmap implementation agent dependency on the GitHub Copilot utility-model quota that caused the previous HTTP 429 failure. It does not guarantee provider capacity: FreeAI may return 429/503 when upstream model capacity is unavailable. Follow Retry-After when present and stop safely rather than switching to a paid provider.
 
@@ -43,6 +44,8 @@ The GitHub Agentic Workflows BYOK proxy intentionally keeps the real FreeAI key 
 
 ## Reviews and quality gates
 
+The FreeAI review workflow uses `pull_request_target`, checks out only the trusted default branch, and never executes PR-head code while holding `FREEAI_API_KEY`. It publishes two explicit check runs (`FreeAI reviewer syntax` and `FreeAI independent review`) against the exact PR head SHA. The reviewer compares the current PR head with the triggering event SHA and fails closed if the branch moved.
+
 The trusted auto-merge gate may merge an allowlisted same-repository product PR only after all required evidence is successful:
 1. Typecheck, tests and production build.
 2. Dependency audit and dependency review.
@@ -50,7 +53,7 @@ The trusted auto-merge gate may merge an allowlisted same-repository product PR 
 4. Kilo Code Review.
 5. FreeAI independent PR review.
 
-The Copilot reviewer is supplementary and does not block a merge when its own free inference is unavailable. The FreeAI independent-review workflow runs directly on pull-request events, so its native check is attached to the exact PR head SHA. Its result must be successful, and Kilo Code Review must also pass. Missing, pending, failed, cancelled or skipped mandatory checks block auto-merge. Review agents cannot approve, merge or deploy.
+The Copilot reviewer is supplementary and does not block a merge when its own free inference is unavailable. The FreeAI reviewer runs from trusted `pull_request_target` events for opened, synchronized, reopened and ready-for-review PRs. It checks out only the default-branch reviewer script, fetches the PR patch through the GitHub API, never checks out or executes PR-head code, and publishes a required check against the exact PR head SHA. Its result must be successful, and Kilo Code Review must also pass. Missing, pending, failed, cancelled or skipped mandatory checks block auto-merge. Review agents cannot approve, merge or deploy.
 
 QA correction work is limited to verified defects on the same eligible roadmap PR. No competing PR is created for corrections.
 

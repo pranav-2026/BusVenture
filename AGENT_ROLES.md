@@ -4,7 +4,7 @@
 
 BusVenture uses one autonomous roadmap orchestrator with focused specialist sub-agents. The specialists run read-only analysis; the orchestrator is the sole writer, integrates their findings, implements one vertical slice, runs checks and opens one PR. This prevents simultaneous edits to shared files and conflicting branches.
 
-The roadmap workflow uses the Copilot CLI as its tool harness with FreeAI BYOK inference. The Copilot provider/model alias is `freeai/coding`; it maps to FreeAI's upstream wire model `auto/coding:free`. The separate FreeAI review workflow and Kilo Code Review provide independent review signals. These roles share configured free-tier services; they are not separate subscriptions or guaranteed independent capacity pools.
+The roadmap workflow uses the Copilot CLI as its tool harness with FreeAI BYOK inference. The GH-AW model ID is `cheaperinference/nemotron-3.5-lightning-free` for both model metadata and the provider wire model; it is the resolved catalog model behind FreeAI's `auto/coding:free` route. The standalone Copilot alias `freeai/coding` is not used by the GH-AW proxy. The separate FreeAI review workflow and Kilo Code Review provide independent review signals. These roles share configured free-tier services; they are not separate subscriptions or guaranteed independent capacity pools.
 
 ## Specialist roles
 
@@ -25,7 +25,7 @@ Specialists may be invoked in parallel for non-overlapping analysis. Their assig
 ### Autonomous roadmap developer
 - Runs hourly and is also dispatched after a successful product PR merge.
 - Selects the earliest incomplete, dependency-ready objective; checks implementation evidence; delivers one bounded vertical slice.
-- Uses FreeAI BYOK for implementation inference (`freeai/coding` alias → `auto/coding:free` wire model); no paid fallback or GitHub Copilot utility-model quota dependency.
+- Uses FreeAI BYOK for implementation inference (`cheaperinference/nemotron-3.5-lightning-free`, resolved from `auto/coding:free`); no paid fallback or GitHub Copilot utility-model quota dependency.
 - Opens one [roadmap-agent] PR and pauses competing product work while it is open.
 
 ### Independent reviewers
