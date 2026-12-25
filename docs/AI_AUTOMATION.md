@@ -12,6 +12,7 @@ The roadmap workflow keeps the Copilot CLI tool harness but routes inference to 
 - Model route: `auto/coding:free`
 - Credential: repository Actions secret `FREEAI_API_KEY`
 - Wire API: OpenAI Chat Completions
+- Runtime model ID: `COPILOT_MODEL=auto/coding:free` and `COPILOT_PROVIDER_WIRE_MODEL=auto/coding:free`; leave `COPILOT_PROVIDER_MODEL_ID` unset so it defaults to the exact model ID returned by FreeAI `/models`. The `freeai/coding` provider alias used in standalone Copilot `providers.json` is not the model ID to pass through the GH-AW BYOK proxy.
 
 The workflow sets `COPILOT_PROVIDER_BASE_URL`, `COPILOT_PROVIDER_API_KEY`, `COPILOT_PROVIDER_TYPE=openai`, `COPILOT_PROVIDER_WIRE_API=completions`, and disables model-catalog resolution. The Copilot-facing provider/model alias is `freeai/coding`; `COPILOT_PROVIDER_WIRE_MODEL` maps it to FreeAI's upstream model ID `auto/coding:free`. This distinction is intentional and follows FreeAI's GitHub Copilot CLI integration example. Agentic Workflows keeps the real provider key in its API proxy and exposes only a dummy key to the agent process.
 
