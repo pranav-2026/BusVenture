@@ -4,7 +4,7 @@
 
 BusVenture uses one autonomous roadmap orchestrator with focused specialist sub-agents. The specialists run read-only analysis; the orchestrator is the sole writer, integrates their findings, implements one vertical slice, runs checks and opens one PR. This prevents simultaneous edits to shared files and conflicting branches.
 
-The roadmap workflow uses the Copilot CLI as its tool harness with FreeAI BYOK inference (auto/coding:free). The separate FreeAI review workflow and Kilo Code Review provide independent review signals. These roles share configured free-tier services; they are not separate subscriptions or guaranteed independent capacity pools.
+The roadmap workflow uses the Copilot CLI as its tool harness with FreeAI BYOK inference. The Copilot provider/model alias is `freeai/coding`; it maps to FreeAI's upstream wire model `auto/coding:free`. The separate FreeAI review workflow and Kilo Code Review provide independent review signals. These roles share configured free-tier services; they are not separate subscriptions or guaranteed independent capacity pools.
 
 ## Specialist roles
 
@@ -18,14 +18,14 @@ The roadmap workflow uses the Copilot CLI as its tool harness with FreeAI BYOK i
 | QA engineer | Unit/integration/e2e test strategy, regression cases, concurrency tests, build/typecheck and measurable acceptance criteria. | Read-only analysis. |
 | Security engineer | Threat modeling, authentication, role/tenant isolation, input validation, privacy, secrets, rate limits and security tests. | Read-only analysis. |
 
-Specialists may be invoked in parallel for non-overlapping analysis. They must not edit files, run mutating commands, create branches or submit PRs. The orchestrator resolves conflicting recommendations and applies all changes in one coherent implementation.
+Specialists may be invoked in parallel for non-overlapping analysis. Their assigned role is analysis-only; they must not edit files, run mutating commands, create branches or submit PRs. Copilot sub-agents inherit the parent workflow's tool and sandbox policy rather than receiving an independent OS-enforced read-only sandbox. The orchestrator is the only role assigned to write code, resolves conflicting recommendations and applies all changes in one coherent implementation.
 
 ## Automation and review roles
 
 ### Autonomous roadmap developer
 - Runs hourly and is also dispatched after a successful product PR merge.
 - Selects the earliest incomplete, dependency-ready objective; checks implementation evidence; delivers one bounded vertical slice.
-- Uses FreeAI BYOK for implementation inference; no paid fallback or Copilot quota dependency.
+- Uses FreeAI BYOK for implementation inference (`freeai/coding` alias → `auto/coding:free` wire model); no paid fallback or GitHub Copilot utility-model quota dependency.
 - Opens one [roadmap-agent] PR and pauses competing product work while it is open.
 
 ### Independent reviewers
