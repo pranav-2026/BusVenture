@@ -60,7 +60,8 @@ jobs:
         github.event.pull_request.head.repo.full_name == github.repository &&
         github.event.pull_request.base.ref == 'main' &&
         github.event.pull_request.user.login != 'dependabot[bot]' &&
-        github.event.pull_request.draft == false
+        github.event.pull_request.draft == false &&
+        github.event.repository.private == false
       )
     runs-on: ubuntu-latest
     timeout-minutes: 8
