@@ -21,7 +21,7 @@ engine:
     COPILOT_PROVIDER_WIRE_API: completions
     COPILOT_MODEL: "auto/coding:free"
     COPILOT_PROVIDER_WIRE_MODEL: "auto/coding:free"
-model: "freeai/coding"
+model: "auto/coding:free"
 model-routing: false
 max-turns: 30
 timeout-minutes: 55
