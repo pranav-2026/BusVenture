@@ -53,7 +53,7 @@ The trusted auto-merge gate may merge an allowlisted same-repository product PR 
 4. Kilo Code Review.
 5. FreeAI independent PR review.
 
-The Copilot reviewer is supplementary and does not block a merge when its own free inference is unavailable. The FreeAI reviewer runs only from trusted base-branch workflow events (successful CI completion or a draft becoming ready). It fetches the PR through the GitHub API, never checks out or executes PR code, and publishes a required check against the exact PR head SHA. Its result must be successful, and Kilo Code Review must also pass. Missing, pending, failed, cancelled or skipped mandatory checks block auto-merge. Review agents cannot approve, merge or deploy.
+The Copilot reviewer is supplementary and does not block a merge when its own free inference is unavailable. The FreeAI reviewer runs from trusted `pull_request_target` events for opened, synchronized, reopened and ready-for-review PRs. It checks out only the default-branch reviewer script, fetches the PR patch through the GitHub API, never checks out or executes PR-head code, and publishes a required check against the exact PR head SHA. Its result must be successful, and Kilo Code Review must also pass. Missing, pending, failed, cancelled or skipped mandatory checks block auto-merge. Review agents cannot approve, merge or deploy.
 
 QA correction work is limited to verified defects on the same eligible roadmap PR. No competing PR is created for corrections.
 
