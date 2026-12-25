@@ -26,7 +26,7 @@ concurrency:
 jobs:
   validate-reviewer:
     name: FreeAI reviewer syntax
-    if: github.event_name == 'workflow_run' || github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
