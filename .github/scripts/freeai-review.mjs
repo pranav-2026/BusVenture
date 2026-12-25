@@ -33,7 +33,7 @@ async function gh(path, options = {}) {
 const diffResponse = await gh(`/pulls/${pr.number}`, {
   headers: { Accept: "application/vnd.github.v3.diff" },
 });
-let diff = (await diffResponse.text()).slice(0, 60000);
+let diff = await diffResponse.text();
 // Redact common credential formats before sending repository text to an external model provider.
 let redactionCount = 0;
 function redact(pattern, replacement) {
@@ -51,6 +51,11 @@ if (redactionCount) console.log("Redacted " + redactionCount + " credential-like
 if (!diff.trim()) {
   console.log("No patch content available; skipping FreeAI review.");
   process.exit(0);
+}
+// Truncate only after redaction, so a secret crossing the size boundary is not partially exposed.
+if (diff.length > 60000) {
+  diff = diff.slice(0, 60000);
+  console.log("Review patch truncated to 60000 characters after credential redaction.");
 }
 
 const system = `You are BusVenture's independent, read-only engineering reviewer.
@@ -109,8 +114,11 @@ async function callFreeAI() {
 }
 
 const result = await callFreeAI();
-const report = result.choices?.[0]?.message?.content;
-if (typeof report !== "string" || !report.trim()) {
+const rawReport = result.choices?.[0]?.message?.content;
+const report = typeof rawReport === "string" ? rawReport
+  : Array.isArray(rawReport) ? rawReport.map(part => typeof part === "string" ? part : part?.text || "").join("\\n")
+  : "";
+if (!report.trim()) {
   throw new Error("FreeAI returned no review content; failing closed.");
 }
 const model = String(result.model || "auto/coding:free").slice(0, 120);
