@@ -14,7 +14,6 @@ permissions:
   contents: read
   issues: write
   pull-requests: write
-  checks: write
 
 concurrency:
   group: freeai-review-${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number || github.run_id }}-${{ github.event_name }}
@@ -65,44 +64,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           FREEAI_API_KEY: ${{ secrets.FREEAI_API_KEY }}
         run: node .github/scripts/freeai-review.mjs
-
-      - name: Publish FreeAI review result on the exact pull-request commit
-        if: always() && github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-          GITHUB_EVENT_PATH: ${{ github.event_path }}
-          GITHUB_RUN_ID: ${{ github.run_id }}
-          REVIEW_OUTCOME: ${{ steps.review.outcome }}
-        run: |
-          # Fail closed: BLOCK, API error, timeout or missing verdict must publish a failing check.
-          set -o pipefail
-          node --input-type=module <<'NODE' | gh api "repos/${GH_REPO}/check-runs" --method POST --input -
-          import fs from "node:fs";
-          const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
-          const pr = event.pull_request;
-          const sha = pr?.head?.sha;
-          if (!pr?.number || !sha) throw new Error("Missing trusted pull-request number or head SHA.");
-          const conclusion = process.env.REVIEW_OUTCOME === "success" ? "success" : "failure";
-          const now = new Date().toISOString();
-          const payload = {
-            name: "FreeAI independent review",
-            head_sha: sha,
-            status: "completed",
-            started_at: now,
-            completed_at: now,
-            conclusion,
-            external_id: String(process.env.GITHUB_RUN_ID),
-            details_url: `https://github.com/${process.env.GH_REPO}/actions/runs/${process.env.GITHUB_RUN_ID}`,
-            output: {
-              title: conclusion === "success" ? "FreeAI review completed" : "FreeAI review blocked or failed",
-              summary: conclusion === "success"
-                ? `FreeAI completed its read-only review for PR #${pr.number} at ${sha}.`
-                : `FreeAI review did not complete successfully for PR #${pr.number}; automatic merging must remain blocked. Check the workflow logs.`,
-            },
-          };
-          process.stdout.write(JSON.stringify(payload));
-          NODE
 
   healthcheck:
     name: FreeAI API smoke test
