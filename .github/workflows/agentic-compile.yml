@@ -139,5 +139,6 @@ jobs:
       - name: Dispatch the next roadmap cycle after successful compilation
         if: success()
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_AW_GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: gh workflow run roadmap-autonomous.lock.yml --ref main
