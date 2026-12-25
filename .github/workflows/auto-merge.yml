@@ -144,6 +144,7 @@ jobs:
             "CodeQL",
             "FreeAI reviewer syntax",
           ];
+          // Independent review quorum: Kilo and FreeAI are mandatory; Copilot remains supplementary when its free inference returns empty responses.
           requiredChecks.push("Kilo Code Review");
           if (!bootstrapIntegrationPr) requiredChecks.push("FreeAI independent review");
           for (const name of requiredChecks) {
