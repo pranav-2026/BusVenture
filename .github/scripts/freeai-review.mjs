@@ -41,6 +41,7 @@ function redact(pattern, replacement) {
   if (next !== diff) redactionCount++;
   diff = next;
 }
+redact(/(?:^|\n)[+-]?\s*-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:^|\n)[+-]?\s*-----END [A-Z ]*PRIVATE KEY-----/g, "[REDACTED PRIVATE KEY]");
 redact(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "[REDACTED PRIVATE KEY]");
 redact(/(Authorization:\s*Bearer\s+)[^\s"']+/gi, "$1[REDACTED]");
 redact(/\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,})\b/g, "[REDACTED CREDENTIAL]");
