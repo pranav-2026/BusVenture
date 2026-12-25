@@ -62,8 +62,8 @@ if (prDetails.state !== "open" || prDetails.draft ||
     prDetails.user?.login === "dependabot[bot]" ||
     prDetails.head?.repo?.full_name !== process.env.GITHUB_REPOSITORY ||
     prDetails.base?.ref !== "main") {
-  console.log("Skipping: only open, non-draft, same-repository product pull requests targeting main are eligible.");
-  process.exit(0);
+  console.error("Refusing review: only open, non-draft, same-repository product pull requests targeting main are eligible.");
+  process.exit(1);
 }
 
 const diffResponse = await gh(`/pulls/${pr.number}`, {
