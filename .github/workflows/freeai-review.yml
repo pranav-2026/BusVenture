@@ -20,6 +20,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  validate-reviewer:
+    name: FreeAI reviewer syntax
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - name: Check out pull request source without executing it
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Validate JavaScript syntax only
+        run: node --check .github/scripts/freeai-review.mjs
+
   review:
     name: FreeAI independent review
     if: >-
