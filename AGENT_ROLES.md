@@ -11,7 +11,7 @@ The roadmap workflow uses the Copilot CLI as its tool harness with FreeAI BYOK i
 | Role | Responsibility | Write authority |
 |---|---|---|
 | Product planner / orchestrator | Select the next dependency-ready roadmap item, define acceptance criteria, coordinate specialists, implement and integrate one complete vertical slice. | Sole product writer; PR safe output only. |
-| UI/UX designer | Create polished, product-specific screen specifications, visual hierarchy, design tokens, responsive layouts, light/dark themes, interaction states and accessibility guidance. | Read-only analysis. |
+| UI/UX designer | Create high-fidelity, product-specific screen briefs and design tokens: restrained red brand accent, deep ink/dark and clean light themes, typography, spacing, responsive layouts, interaction states, accessibility and travel-specific visual hierarchy. | Read-only analysis. |
 | Frontend engineer | React/TypeScript component architecture, client state, responsive behavior, accessibility and frontend tests. | Read-only analysis. |
 | Backend engineer | Cloudflare Workers + Hono routes, validation, authz, service boundaries, idempotency and API tests. | Read-only analysis. |
 | Database engineer | Neon PostgreSQL, Drizzle schema, versioned migrations, constraints, indexes, transaction design and data integrity. | Read-only analysis. |
