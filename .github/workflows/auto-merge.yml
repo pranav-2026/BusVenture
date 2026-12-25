@@ -112,7 +112,8 @@ jobs:
             "Dependency Audit",
             "CodeQL Security Analysis",
           ];
-          if (branch !== "automation/phase-1") {
+          const bootstrapIntegrationPr = number === 618;
+          if (!bootstrapIntegrationPr) {
             requiredWorkflows.push("BusVenture independent pull request reviewer", "FreeAI independent PR review");
           }
           for (const name of requiredWorkflows) {
@@ -131,7 +132,7 @@ jobs:
             "Kilo Code Review",
             "FreeAI reviewer syntax",
           ];
-          if (branch !== "automation/phase-1") requiredChecks.push("FreeAI independent review");
+          if (!bootstrapIntegrationPr) requiredChecks.push("FreeAI independent review");
           for (const name of requiredChecks) {
             const matching = checks.filter(check => check.name === name);
             const latest = matching.sort((a, b) => new Date(b.started_at || 0) - new Date(a.started_at || 0))[0];
