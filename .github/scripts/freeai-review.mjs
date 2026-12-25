@@ -45,7 +45,7 @@ redact(/(?:^|\n)[+-]?\s*-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:^|\n)[+-]?\
 redact(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "[REDACTED PRIVATE KEY]");
 redact(/(Authorization:\s*Bearer\s+)[^\s"']+/gi, "$1[REDACTED]");
 redact(/\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,})\b/g, "[REDACTED CREDENTIAL]");
-const assignmentSecretPattern = /^([+-]\s*(?:export\s+)?[A-Z0-9_]*(?:API_KEY|TOKEN|SECRET|PASSWORD|PRIVATE_KEY)[A-Z0-9_]*\s*[:=]\s*)(?!\s*["']?\$\{\{\s*(?:secrets|vars|github)\.)[^\r\n]+/gim;
+const assignmentSecretPattern = /^([+-]\s*(?:export\s+)?[A-Z0-9_]*(?:API_KEY|TOKEN|SECRET|PASSWORD|PRIVATE_KEY|DATABASE_URL|CONNECTION_STRING|ACCESS_KEY|AUTHORIZATION|CREDENTIAL|SIGNING_KEY)[A-Z0-9_]*\s*[:=]\s*)(?!\s*["']?\$\{\{\s*(?:secrets|vars|github)\.)[^\r\n]+/gim;
 const secretReferenceProbes = [
   "+GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}",
   '+FREEAI_API_KEY: "\${{ secrets.FREEAI_API_KEY }}"',
@@ -60,6 +60,17 @@ if (!"+FREEAI_API_KEY: example-secret-value".replace(assignmentSecretPattern, "$
 }
 redact(assignmentSecretPattern, "$1[REDACTED]");
 redact(/(https?:\/\/)[^\s/@:]+:[^\s/@]+@/gi, "$1[REDACTED]@");
+const residualCredentialPatterns = [
+  /\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|sk_(?:live|test|prod)_[A-Za-z0-9]{16,}|rk_(?:live|test)_[A-Za-z0-9]{16,}|xox[baprs]-[A-Za-z0-9-]{20,}|npm_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{20,})\b/g,
+  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/g,
+];
+for (const pattern of residualCredentialPatterns) {
+  pattern.lastIndex = 0;
+  if (pattern.test(diff)) {
+    throw new Error("Credential-like content remains after redaction; refusing to send this patch to FreeAI.");
+  }
+}
 if (redactionCount) console.log("Redacted " + redactionCount + " credential-like pattern(s) from the patch before external review.");
 if (!diff.trim()) {
   console.log("No patch content available; skipping FreeAI review.");
