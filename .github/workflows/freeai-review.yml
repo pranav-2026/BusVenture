@@ -4,6 +4,8 @@ on:
   workflow_run:
     workflows: ["CI"]
     types: [completed]
+  pull_request:
+    types: [ready_for_review]
   push:
     branches: [main]
     paths:
@@ -24,7 +26,7 @@ concurrency:
 jobs:
   validate-reviewer:
     name: FreeAI reviewer syntax
-    if: github.event_name == 'workflow_run'
+    if: github.event_name == 'workflow_run' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -41,12 +43,24 @@ jobs:
   review:
     name: FreeAI independent review
     if: >-
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.pull_requests[0].number != null &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.pull_requests[0].number != 618 &&
-      github.event.workflow_run.pull_requests[0].number != 621 &&
-      github.event.repository.private == false
+      (
+        github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.pull_requests[0].number != null &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.pull_requests[0].number != 618 &&
+        github.event.workflow_run.pull_requests[0].number != 621 &&
+        github.event.repository.private == false
+      ) ||
+      (
+        github.event_name == 'pull_request' &&
+        github.event.action == 'ready_for_review' &&
+        github.event.pull_request.number != 618 &&
+        github.event.pull_request.number != 621 &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.base.ref == 'main' &&
+        github.event.pull_request.user.login != 'dependabot[bot]'
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -66,7 +80,7 @@ jobs:
         run: node .github/scripts/freeai-review.mjs
 
       - name: Publish FreeAI review result on the exact pull-request commit
-        if: always() && github.event_name == 'workflow_run'
+        if: always() && (github.event_name == 'workflow_run' || github.event_name == 'pull_request')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
@@ -78,7 +92,7 @@ jobs:
           node --input-type=module <<'NODE' | gh api "repos/${process.env.GH_REPO}/check-runs" --method POST --input -
           import fs from "node:fs";
           const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
-          const pr = event.workflow_run?.pull_requests?.[0];
+          const pr = event.workflow_run?.pull_requests?.[0] || event.pull_request;
           const sha = pr?.head?.sha || event.workflow_run?.head_sha;
           if (!pr?.number || !sha) throw new Error("Missing trusted pull-request number or head SHA.");
           const conclusion = process.env.REVIEW_OUTCOME === "success" ? "success" : "failure";
@@ -100,7 +114,7 @@ jobs:
           NODE
   healthcheck:
     name: FreeAI API smoke test
-    if: github.event_name != 'workflow_run'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
