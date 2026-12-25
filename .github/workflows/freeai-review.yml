@@ -61,7 +61,7 @@ jobs:
 
   healthcheck:
     name: FreeAI API smoke test
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' || github.event.pull_request.number == 618
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
