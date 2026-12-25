@@ -12,11 +12,11 @@ Build BusVenture as a reliable, accessible bus discovery, operator management an
 6. Submit code changes through a pull request with summary, tests, security/data impact and remaining risks.
 
 ## AI workflow rules
-- The scheduled roadmap agent is the primary autonomous worker. It runs every six hours and can be dispatched immediately after a successful product PR merge. It chooses the next unfinished roadmap objective itself and does not require an issue, label, slash command or user dispatch.
+- The scheduled roadmap agent is the primary autonomous worker. It runs every hour and can be dispatched immediately after a successful product PR merge. It chooses the next unfinished roadmap objective itself and does not require an issue, label, slash command or user dispatch.
 - Issue triage is supplementary; it may classify and comment but must not implement, close or assign issues.
 - The owner-triggered implementation worker remains an optional manual fallback. It is not required for normal roadmap progress.
 - The PR reviewer is read-only and may submit COMMENT reviews only. It must never approve, merge, request changes, push code or deploy.
-- FreeAI is a supplementary read-only reviewer using only the documented free coding route. It receives a bounded patch after common credential-pattern redaction, has no tools and cannot edit code. Treat its provider routing and data handling as external; never send secrets, personal data or production data, and never rely on its verdict instead of deterministic tests and security checks.
+- FreeAI is the primary implementation inference provider for the scheduled roadmap agent through the documented OpenAI-compatible BYOK endpoint and FREEAI_API_KEY; the Copilot CLI remains the agent harness, not the inference provider. FreeAI is also an independent, read-only PR reviewer in a separate workflow. Keep secrets, personal data and production data out of provider prompts. Use narrow task context, treat outputs as untrusted drafts, and verify all code and test suggestions locally.
 - The separate auto-merge workflow may merge only allowlisted same-repository agent PRs after CI, dependency, CodeQL, FreeAI and Kilo gates pass. The Copilot reviewer remains supplementary; it cannot approve, merge or deploy. Missing, pending, failed, cancelled or skipped-required mandatory checks must block merging.
 - The correction agent may push only verified fixes to an eligible [roadmap-agent] PR through the constrained push-to-pull-request-branch safe output. It must not create a second PR, approve, merge or deploy.
 - Dependabot proposes updates; it must not auto-merge.
@@ -32,7 +32,11 @@ Build BusVenture as a reliable, accessible bus discovery, operator management an
 - Do not access, alter, migrate, seed, reset or delete production data or production resources.
 - Do not deploy to production, change production secrets or release without explicit user approval.
 - Never expose credentials, tokens, private user data or secrets in logs, commits, issues or PRs.
-- Copilot inference uses the built-in GitHub Actions token with the explicit `copilot-requests: write` workflow permission. `GH_AW_GITHUB_TOKEN` is a separate repository-scoped write token used only by the trusted compiler and isolated safe-output jobs. Agent execution receives read-only repository permissions; constrained safe outputs perform narrowly scoped writes.
+- Roadmap implementation uses FreeAI BYOK inference via the FREEAI_API_KEY repository secret and the FreeAI auto/coding:free route; do not rely on GitHub Copilot utility-model inference for the main roadmap agent. `GH_AW_GITHUB_TOKEN` is a separate repository-scoped write token used only by the trusted compiler and isolated safe-output jobs. Agent execution receives read-only repository permissions; constrained safe outputs perform narrowly scoped writes.
+
+## Specialist collaboration
+
+The roadmap workflow includes read-only UI/UX, frontend, backend, database, QA and security specialists. The main roadmap agent is the only writer and integrator for a product increment. Specialists return evidence, risks, design recommendations and test cases; they do not edit files, push branches or create PRs. Run specialist analyses in parallel only when their scopes are independent, then reconcile them before making one coherent implementation.
 
 ## Engineering standards
 - Prefer TypeScript, strict typing, small modules and explicit validation at trust boundaries.
