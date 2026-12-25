@@ -6,10 +6,75 @@ const journeys = [
   { from: 'Madurai', to: 'Trichy', note: 'Clear details, fewer surprises', tag: 'Coming soon' },
 ];
 
+// Design tokens per wireframe spec (Phase 2)
+// Color palette: restrained red accent, neutral surfaces, readable typography
+const designTokens = {
+  // Light theme tokens
+  light: {
+    bg: '#f7f8f6',
+    surface: '#ffffff',
+    surfaceSoft: '#eff2ef',
+    text: '#192b3a',
+    muted: '#687783',
+    line: '#dfe5e1',
+    accent: '#d84a35',
+    accentDark: '#b83b2a',
+    ink: '#183246',
+    shadow: '0 24px 70px rgba(25, 43, 58, .09)',
+  },
+  // Dark theme tokens
+  dark: {
+    bg: '#101a22',
+    surface: '#172630',
+    surfaceSoft: '#20333e',
+    text: '#edf3f3',
+    muted: '#a2b1b9',
+    line: '#30434c',
+    accent: '#f07861',
+    accentDark: '#e56750',
+    ink: '#dfe9e9',
+    shadow: '0 24px 70px rgba(0, 0, 0, .24)',
+  },
+};
+
+// Shared component states
+const componentStates = {
+  empty: 'No content available',
+  loading: 'Loading journey information...',
+  error: 'Unable to load journey data. Please try again.',
+  noResults: 'No journeys found matching your criteria.',
+};
+
+// Journey states with clear labeling
+const journeyStatus = {
+  available: 'Available',
+  limited: 'Limited availability',
+  soldOut: 'Sold out',
+};
+
+// Operator audience descriptions with accessible labels
 const audiences = [
-  { number: '01', title: 'For passengers', description: 'Discover routes, compare services and keep your booking details together.', action: 'Passenger experience' },
-  { number: '02', title: 'For operators', description: 'Manage fleets, schedules, seat layouts and day-to-day operations.', action: 'Operator workspace' },
-  { number: '03', title: 'For administrators', description: 'Review platform activity with clear permissions and accountable actions.', action: 'Admin workspace' },
+  {
+    number: '01',
+    title: 'For passengers',
+    description: 'Discover routes, compare services and keep your booking details together.',
+    action: 'Passenger experience',
+    accessibilityLabel: 'Passenger experience section',
+  },
+  {
+    number: '02',
+    title: 'For operators',
+    description: 'Manage fleets, schedules, seat layouts and day-to-day operations.',
+    action: 'Operator workspace',
+    accessibilityLabel: 'Operator workspace section',
+  },
+  {
+    number: '03',
+    title: 'For administrators',
+    description: 'Review platform activity with clear permissions and accountable actions.',
+    action: 'Admin workspace',
+    accessibilityLabel: 'Admin workspace section',
+  },
 ];
 
 export default function App() {
@@ -20,8 +85,17 @@ export default function App() {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   }, [dark]);
 
+  // Announce theme change to screen readers
+  useEffect(() => {
+    const announcement = dark ? 'Switching to dark mode' : 'Switching to light mode';
+    const ariaLive = document.getElementById('aria-announcer');
+    if (ariaLive) {
+      ariaLive.textContent = announcement;
+    }
+  }, [dark]);
+
   return (
-    <div className="app-shell">
+    <div className="app-shell" id="aria-announcer">
       <a className="skip-link" href="#main-content">Skip to content</a>
       <header className="site-header">
         <a className="brand" href="#home" aria-label="BusVenture home">
@@ -106,7 +180,7 @@ export default function App() {
           </div>
           <div className="audience-grid">
             {audiences.map((item) => (
-              <article className="audience-card" key={item.number} id={item.number === '01' ? 'passengers' : item.number === '02' ? 'operators' : undefined}>
+              <article className="audience-card" key={item.number} id={item.number === '01' ? 'passengers' : item.number === '02' ? 'operators' : undefined} aria-label={item.accessibilityLabel}>
                 <div className="card-topline"><span>{item.number}</span><span aria-hidden="true">↗</span></div>
                 <div className="card-symbol" aria-hidden="true">{item.number === '01' ? '⌁' : item.number === '02' ? '▤' : '⌘'}</div>
                 <h3>{item.title}</h3>
