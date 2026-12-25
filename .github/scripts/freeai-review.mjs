@@ -75,13 +75,13 @@ if (redactionCount) console.log("Redacted " + redactionCount + " credential-like
 // Generated workflow lockfiles are compiler output; review their source definitions instead.
 const patchSections = diff.split(/(?=^diff --git )/m);
 const reviewSections = patchSections.filter(section =>
-  !/^diff --git a\\/\.github\\/workflows\\/.*\\.lock\\.yml/m.test(section) &&
-  !/^diff --git a\\/package-lock\\.json/m.test(section)
+  !/^diff --git a\/\.github\/workflows\/.*\.lock\.yml/m.test(section) &&
+  !/^diff --git a\/package-lock\.json/m.test(section)
 );
 if (reviewSections.length !== patchSections.length) {
   console.log("Excluded generated lockfile diffs from the FreeAI review input.");
 }
-diff = reviewSections.join("\\n");
+diff = reviewSections.join("\n");
 
 if (!diff.trim()) {
   console.log("No patch content available; skipping FreeAI review.");
