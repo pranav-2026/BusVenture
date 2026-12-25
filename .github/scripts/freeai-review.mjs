@@ -213,7 +213,7 @@ if (!report.trim()) {
   }));
   throw new Error("FreeAI returned no review content; failing closed.");
 }
-const model = String(result.model || "auto/coding:free").slice(0, 120);
+const model = String(result.model || "auto/reasoning:free").slice(0, 120);
 const reportLines = report.trim().split(/\r?\n/).map(line => line.trim());
 const verdictMatches = reportLines.filter(line => /^VERDICT:\s*(BLOCK|CLEAR)$/i.test(line));
 const finalLine = reportLines.at(-1) || "";
