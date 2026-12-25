@@ -1,5 +1,47 @@
 import { useEffect, useState } from 'react';
 
+// Loading skeleton component
+const LoadingSkeleton = ({ className, height }: { className: string; height: string }) => {
+  return (
+    <div className={`skeleton ${className}`} style={{ height }} aria-hidden="true" />
+  );
+};
+
+// Empty state component
+const EmptyState = ({ title, description, actionLabel, actionLink }: {
+  title: string;
+  description: string;
+  actionLabel?: string;
+  actionLink?: string;
+}) => {
+  return (
+    <div className="empty-state" aria-label={title}>
+      <p>{title}</p>
+      <p>{description}</p>
+      {actionLabel && actionLink && (
+        <a href={actionLink} className="button button-primary">
+          {actionLabel}
+          <span aria-hidden="true">→</span>
+        </a>
+      )}
+    </div>
+  );
+};
+
+// Error state component
+const ErrorState = ({ message, retry, onRetry }: {
+  message: string;
+  retry: string;
+  onRetry: () => void;
+}) => {
+  return (
+    <div className="error-state" aria-live="polite">
+      <p>{message}</p>
+      <button onClick={onRetry} className="button button-primary">{retry}</button>
+    </div>
+  );
+});
+
 const journeys = [
   { from: 'Salem', to: 'Chennai', note: 'A smoother way to plan your next trip', tag: 'Popular route' },
   { from: 'Coimbatore', to: 'Bengaluru', note: 'Compare journeys in one place', tag: 'Coming soon' },
@@ -13,13 +55,29 @@ const audiences = [
 ];
 
 export default function App() {
-  const [dark, setDark] = useState(false);
+  const [dark, setDark] = useState(() => {
+    const saved = localStorage.getItem('busventure-theme');
+    if (saved) return saved === 'dark';
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  });
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    localStorage.setItem('busventure-theme', dark ? 'dark' : 'light');
   }, [dark]);
 
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleChange = (e: MediaQueryList) => {
+      const saved = localStorage.getItem('busventure-theme');
+      if (!saved) {
+        setDark(e.matches);
+      }
+    };
+    mq.addEventListener('change', handleChange);
+    return () => mq.removeEventListener('change', handleChange);
+  }, []);
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">Skip to content</a>

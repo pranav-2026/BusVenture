@@ -101,7 +101,11 @@ h1 span { color: var(--accent); }
 .route-strip > div > span:last-child { color: var(--muted); }
 .strip-index { color: var(--accent); font-size: .65rem; font-weight: 800; }
 .section-wrap { padding-left: 0; padding-right: 0; }
-.audience-section { padding-top: 112px; padding-bottom: 105px; }
+.empty-state { padding: 40px 20px; text-align: center; color: var(--muted); }
+.empty-state p { margin: 0 0 20px; }
+.error-state { padding: 20px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.error-state p { margin: 0 0 12px; }
+.error-state .button { margin-top: 8px; }
 .section-heading, .routes-heading { display: flex; justify-content: space-between; align-items: end; gap: 35px; margin-bottom: 38px; }
 h2 { margin: 19px 0 0; font-size: clamp(2.2rem, 4.2vw, 3.8rem); line-height: 1.06; letter-spacing: -.07em; }
 .section-heading > p, .routes-heading > p { max-width: 365px; margin: 0 0 5px; color: var(--muted); font-size: .92rem; line-height: 1.75; }
