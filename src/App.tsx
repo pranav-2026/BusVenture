@@ -4,6 +4,9 @@ const journeys = [
   { from: 'Salem', to: 'Chennai', note: 'A smoother way to plan your next trip', tag: 'Popular route' },
   { from: 'Coimbatore', to: 'Bengaluru', note: 'Compare journeys in one place', tag: 'Coming soon' },
   { from: 'Madurai', to: 'Trichy', note: 'Clear details, fewer surprises', tag: 'Coming soon' },
+  // Additional routes for expanded coverage
+  { from: 'Salem', to: 'Bengaluru', note: 'Direct service via Coimbatore', tag: 'Intercity route' },
+  { from: 'Madurai', to: 'Salem', note: 'Reverse route for return journeys', tag: 'Return route' },
 ];
 
 const audiences = [
@@ -120,7 +123,7 @@ export default function App() {
         <section className="routes-section section-wrap" id="passenger-routes">
           <div className="routes-heading">
             <div><div className="eyebrow"><span className="eyebrow-line" /> MADE FOR THE ROAD AHEAD</div><h2>Start with somewhere.</h2></div>
-            <p>Explore a few journeys that help illustrate the passenger experience we're building.</p>
+            <p>Explore journeys that help illustrate the passenger experience we're building.</p>
           </div>
           <div className="route-grid">
             {journeys.map((journey, index) => (
