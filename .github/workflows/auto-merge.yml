@@ -1,0 +1,147 @@
+name: Safe quality-gated auto-merge
+
+on:
+  workflow_run:
+    workflows:
+      - CI
+      - Dependency Audit
+      - CodeQL Security Analysis
+      - BusVenture independent pull request reviewer
+      - FreeAI independent PR review
+    types: [completed]
+  check_run:
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: busventure-auto-merge
+  cancel-in-progress: false
+
+jobs:
+  gate-and-merge:
+    if: github.event_name == 'workflow_run' || github.event_name == 'check_run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all quality gates and merge eligible PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_EVENT_PATH: ${{ github.event_path }}
+          GITHUB_API_URL: ${{ github.api_url }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+
+          const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
+          const prs = event.workflow_run?.pull_requests || event.check_run?.pull_requests || [];
+          const number = prs[0]?.number;
+          if (!number) {
+            console.log("No associated pull request; nothing to merge.");
+            process.exit(0);
+          }
+
+          const api = process.env.GITHUB_API_URL || "https://api.github.com";
+          const repo = process.env.GITHUB_REPOSITORY;
+          const headers = {
+            Authorization: `Bearer ${process.env.GH_TOKEN}`,
+            Accept: "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+          };
+          async function request(path, options = {}) {
+            const response = await fetch(`${api}/repos/${repo}${path}`, {
+              ...options,
+              headers: { ...headers, ...options.headers },
+            });
+            if (!response.ok) {
+              const detail = await response.text();
+              throw new Error(`GitHub API ${response.status}: ${detail.slice(0, 500)}`);
+            }
+            if (response.status === 204) return null;
+            return response.json();
+          }
+
+          const pr = await request(`/pulls/${number}`);
+          if (pr.state !== "open" || pr.draft || pr.base?.ref !== "main" ||
+              pr.head?.repo?.full_name !== repo || pr.mergeable !== true) {
+            console.log("PR is not open, not mergeable, draft, cross-repository, or not targeting main; no merge.");
+            process.exit(0);
+          }
+
+          const branch = pr.head.ref;
+          const eligible = ["roadmap-agent/", "agent/", "freeai-agent/", "automation/phase-1"]
+            .some(prefix => branch.startsWith(prefix));
+          if (!eligible) {
+            console.log(`Branch ${branch} is outside the auto-merge allowlist; no merge.`);
+            process.exit(0);
+          }
+
+          const [runsData, checksData] = await Promise.all([
+            request(`/actions/runs?head_sha=${pr.head.sha}&event=pull_request&per_page=100`),
+            request(`/commits/${pr.head.sha}/check-runs?per_page=100`),
+          ]);
+          const runs = runsData.workflow_runs || [];
+          const checks = checksData.check_runs || [];
+          const requiredWorkflows = [
+            "CI",
+            "Dependency Audit",
+            "CodeQL Security Analysis",
+          ];
+          if (branch !== "automation/phase-1") {
+            requiredWorkflows.push("BusVenture independent pull request reviewer", "FreeAI independent PR review");
+          }
+          for (const name of requiredWorkflows) {
+            const matching = runs.filter(run => run.name === name).sort((a, b) => b.id - a.id);
+            if (!matching.length || matching[0].status !== "completed" || matching[0].conclusion !== "success") {
+              console.log(`Required workflow is missing or not successful: ${name}`);
+              process.exit(0);
+            }
+          }
+
+          const requiredChecks = [
+            "Typecheck, test and build",
+            "Audit locked npm dependencies",
+            "Analyze TypeScript and JavaScript",
+            "CodeQL",
+            "Kilo Code Review",
+          ];
+          if (branch !== "automation/phase-1") requiredChecks.push("FreeAI independent review");
+          for (const name of requiredChecks) {
+            const matching = checks.filter(check => check.name === name);
+            const latest = matching.sort((a, b) => new Date(b.started_at || 0) - new Date(a.started_at || 0))[0];
+            if (!latest || latest.status !== "completed" || latest.conclusion !== "success") {
+              console.log(`Required check is missing or not successful: ${name}`);
+              process.exit(0);
+            }
+          }
+
+          const merge = await request(`/pulls/${number}/merge`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ merge_method: "squash", sha: pr.head.sha }),
+          });
+          if (!merge?.merged) throw new Error(`Merge did not complete: ${merge?.message || "unknown result"}`);
+          console.log(`Merged PR #${number} after all configured checks and independent reviews passed.`);
+
+          // GITHUB_TOKEN-triggered merges do not start normal push/PR workflows.
+          // Explicit workflow_dispatch starts the next roadmap iteration safely.
+          const dispatch = await fetch(
+            `${api}/repos/${repo}/actions/workflows/roadmap-autonomous.lock.yml/dispatches`,
+            {
+              method: "POST",
+              headers,
+              body: JSON.stringify({ ref: "main" }),
+            },
+          );
+          if (!dispatch.ok) {
+            console.error(`PR merged, but immediate roadmap dispatch failed with HTTP ${dispatch.status}.`);
+            process.exitCode = 1;
+          } else {
+            console.log("Dispatched the next autonomous roadmap cycle.");
+          }
+          NODE
