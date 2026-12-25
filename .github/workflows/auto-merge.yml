@@ -137,7 +137,7 @@ jobs:
             }
           }
 
-        const requiredChecks = [
+          const requiredChecks = [
             "Typecheck, test and build",
             "Audit locked npm dependencies",
             "Analyze TypeScript and JavaScript",
