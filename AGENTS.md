@@ -32,11 +32,11 @@ Build BusVenture as a reliable, accessible bus discovery, operator management an
 - Do not access, alter, migrate, seed, reset or delete production data or production resources.
 - Do not deploy to production, change production secrets or release without explicit user approval.
 - Never expose credentials, tokens, private user data or secrets in logs, commits, issues or PRs.
-- Roadmap implementation uses FreeAI BYOK inference via the FREEAI_API_KEY repository secret and the FreeAI auto/coding:free route; do not rely on GitHub Copilot utility-model inference for the main roadmap agent. `GH_AW_GITHUB_TOKEN` is a separate repository-scoped write token used only by the trusted compiler and isolated safe-output jobs. Agent execution receives read-only repository permissions; constrained safe outputs perform narrowly scoped writes.
+- Roadmap implementation uses FreeAI BYOK inference via the FREEAI_API_KEY repository secret. Copilot's provider/model alias is `freeai/coding`, mapped to FreeAI's `auto/coding:free` Chat Completions route. Agentic Workflows isolates the real provider key in its API proxy; never copy the key into ordinary agent environment variables. Do not rely on GitHub Copilot utility-model inference for the main roadmap agent. `GH_AW_GITHUB_TOKEN` is a separate repository-scoped write token used only by the trusted compiler and isolated safe-output jobs. Agent execution receives read-only repository permissions; constrained safe outputs perform narrowly scoped writes.
 
 ## Specialist collaboration
 
-The roadmap workflow includes read-only UI/UX, frontend, backend, database, QA and security specialists. The main roadmap agent is the only writer and integrator for a product increment. Specialists return evidence, risks, design recommendations and test cases; they do not edit files, push branches or create PRs. Run specialist analyses in parallel only when their scopes are independent, then reconcile them before making one coherent implementation.
+The roadmap workflow includes UI/UX, frontend, backend, database, QA and security specialist sub-agents. Their assigned scope is analysis-only: return evidence, risks, design recommendations and test cases; do not edit files, push branches or create PRs. Copilot sub-agents inherit the parent workflow tool/sandbox policy and are not a separate OS-enforced permission boundary. The main roadmap agent is the only role assigned to write and integrate a product increment. Run specialist analyses in parallel only when their scopes are independent, then reconcile them before making one coherent implementation.
 
 ## Engineering standards
 - Prefer TypeScript, strict typing, small modules and explicit validation at trust boundaries.
