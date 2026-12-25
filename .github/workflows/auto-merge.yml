@@ -137,7 +137,6 @@ jobs:
             }
           }
 
-          // Independent reviewer quorum: FreeAI and Kilo are mandatory; Copilot is supplementary because its free inference quota can return empty responses.
         const requiredChecks = [
             "Typecheck, test and build",
             "Audit locked npm dependencies",
