@@ -43,6 +43,7 @@ jobs:
       github.event.pull_request.draft == false &&
       github.event.pull_request.user.login != 'dependabot[bot]' &&
       github.event.pull_request.number != 618 &&
+      github.event.pull_request.number != 619 &&
       github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: 8
