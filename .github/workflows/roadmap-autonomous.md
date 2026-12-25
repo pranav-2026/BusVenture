@@ -3,7 +3,10 @@ description: "Autonomously select and implement the next roadmap objective witho
 labels: ["ai", "autonomous-development", "roadmap"]
 on:
   schedule:
-    - cron: "30 22 * * *"
+    - cron: "0 */6 * * *"
+  pull_request:
+    types: [closed]
+if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
 permissions:
   contents: read
   issues: read
@@ -36,7 +39,7 @@ safe-outputs:
 
 You are the scheduled product-engineering agent for BusVenture. Move the product forward without waiting for a human to create an issue or issue a command.
 
-This workflow runs daily at 22:30 UTC (04:00 India Standard Time). Operate only within the repository's approved free-tier and safety limits.
+This workflow runs every six hours and immediately after a product PR is merged. The six-hour schedule is a recovery trigger; the merge event starts the next roadmap slice sooner. Operate only within the repository's approved free-tier and safety limits.
 
 ## Mandatory planning
 
@@ -45,7 +48,7 @@ This workflow runs daily at 22:30 UTC (04:00 India Standard Time). Operate only 
 3. Treat roadmap items as planned work, not proof of implementation. Verify each candidate against code and tests.
 4. Select the highest-priority unfinished, dependency-ready product objective in the earliest incomplete roadmap phase. Prefer a small vertical slice with measurable acceptance criteria.
 5. Do not choose documentation-only work when a higher-priority unimplemented product capability is ready.
-6. If an open non-draft product implementation PR already exists, do not create competing implementation work. Inspect its checks and comments, report blockers if useful, and wait for its human review/merge gate. Ignore this initial automation PR when evaluating the product-PR limit.
+6. If an open non-draft product implementation PR already exists, do not create competing implementation work. Inspect its checks and independent review comments, report blockers if useful, and wait for the automated quality/merge gate. Ignore this initial automation PR when evaluating the product-PR limit.
 7. Do not create a second PR that changes agent governance or workflow configuration.
 
 ## Implementation
@@ -86,4 +89,4 @@ Use only the configured GitHub Copilot inference entitlement and GitHub Actions 
 
 ## Completion rule
 
-A run succeeds only when it opens a reviewable PR for one verified roadmap increment, or determines with repository evidence that work is blocked and reports the exact blocker. Continue on the next scheduled run after the human has reviewed/merged the previous product PR. Production remains human-controlled.
+A run succeeds only when it opens a reviewable PR for one verified roadmap increment, or determines with repository evidence that work is blocked and reports the exact blocker. Continue on the merge-triggered run immediately after the previous product PR passes the automated quality gate and is merged. Production remains human-controlled.
