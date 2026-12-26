@@ -15,18 +15,25 @@ permissions:
   pull-requests: read
   actions: read
   checks: read
-  copilot-requests: write
 engine:
   id: copilot
-  fallback-models: [gpt-4o-mini, gpt-4.1]
-model: gpt-4.1
+  model-catalog: false
+  env:
+    COPILOT_PROVIDER_BASE_URL: "https://www.freeai.com/api/v1"
+    COPILOT_PROVIDER_API_KEY: ${{ secrets.FREEAI_API_KEY }}
+    COPILOT_PROVIDER_TYPE: openai
+    COPILOT_PROVIDER_WIRE_API: completions
+    COPILOT_MODEL: "cheaperinference/nemotron-3.5-lightning-free"
+    COPILOT_PROVIDER_WIRE_MODEL: "cheaperinference/nemotron-3.5-lightning-free"
+model: "cheaperinference/nemotron-3.5-lightning-free"
 model-routing: false
+
 max-turns: 22
 timeout-minutes: 45
 tools:
   github:
     toolsets: [issues, pull_requests, actions]
-  bash: ["npm", "npx", "node"]
+  bash: ["npm", "npx", "node", "python3"]
 safe-outputs:
   threat-detection:
     report-as-issue: false
@@ -63,7 +70,7 @@ You are the correction and QA follow-through agent for product PRs created by th
 ## Correct
 
 1. Fix only verified defects, actionable security/data-integrity findings and failures from the triggering check run.
-2. Preserve the PR's scope. Do not add unrelated features or broaden the roadmap objective.
+2. Preserve the PR's scope. Do not add unrelated features or broaden the roadmap objective. If the correction changes UI/UX, read `.github/skills/ui-ux-pro-max/SKILL.md`, run focused UX and React searches, and keep the correction consistent with the existing BusVenture design system.
 3. Add regression tests for each correction.
 4. Run npm ci, npm run typecheck, npm test, npm run build and relevant checks.
 5. Review the patch for secrets, protected files, data loss and unrelated changes.

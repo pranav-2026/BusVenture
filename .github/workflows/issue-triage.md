@@ -8,12 +8,19 @@ if: github.event.issue.pull_request == null && !startsWith(github.event.issue.ti
 permissions:
   contents: read
   issues: read
-  copilot-requests: write
 engine:
   id: copilot
-  fallback-models: [gpt-4o-mini, gpt-4.1]
-model: gpt-4.1
+  model-catalog: false
+  env:
+    COPILOT_PROVIDER_BASE_URL: "https://www.freeai.com/api/v1"
+    COPILOT_PROVIDER_API_KEY: ${{ secrets.FREEAI_API_KEY }}
+    COPILOT_PROVIDER_TYPE: openai
+    COPILOT_PROVIDER_WIRE_API: completions
+    COPILOT_MODEL: "cheaperinference/nemotron-3.5-lightning-free"
+    COPILOT_PROVIDER_WIRE_MODEL: "cheaperinference/nemotron-3.5-lightning-free"
+model: "cheaperinference/nemotron-3.5-lightning-free"
 model-routing: false
+
 max-turns: 6
 safe-outputs:
   add-comment:

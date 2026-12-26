@@ -1,0 +1,52 @@
+name: FreeAI API smoke test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/freeai-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: freeai-api-smoke
+  cancel-in-progress: true
+
+jobs:
+  healthcheck:
+    name: Verify FreeAI API connectivity
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify FreeAI token and free coding route
+        env:
+          FREEAI_API_KEY: ${{ secrets.FREEAI_API_KEY }}
+        run: |
+          node --input-type=module <<'NODE'
+          const key = process.env.FREEAI_API_KEY;
+          if (!key) throw new Error("FREEAI_API_KEY repository secret is missing.");
+          const response = await fetch("https://www.freeai.com/api/v1/chat/completions", {
+            method: "POST",
+            headers: {
+              Authorization: "Bearer " + key,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              model: "auto/coding:free",
+              messages: [{ role: "user", content: "Reply with exactly FREEAI_OK." }],
+              max_tokens: 2048,
+              reasoning: { enabled: false },
+            }),
+            signal: AbortSignal.timeout(60000),
+          });
+          if (!response.ok) throw new Error("FreeAI smoke test returned HTTP " + response.status + ".");
+          const data = await response.json();
+          const message = data.choices?.[0]?.message;
+          const answer = typeof message?.content === "string" ? message.content
+            : Array.isArray(message?.content) ? message.content.map(part => part.text || "").join("")
+            : "";
+          if (!answer.trim()) throw new Error("FreeAI returned no text completion for the smoke test.");
+          console.log("FreeAI API authenticated; route=" + (data.model || "auto/coding:free") + "; response_chars=" + answer.length + ".");
+          NODE

@@ -4,7 +4,7 @@
 
 BusVenture uses one autonomous roadmap orchestrator with focused specialist sub-agents. The specialists run read-only analysis; the orchestrator is the sole writer, integrates their findings, implements one vertical slice, runs checks and opens one PR. This prevents simultaneous edits to shared files and conflicting branches.
 
-The roadmap workflow uses the Copilot CLI as its tool harness with FreeAI BYOK inference. The GH-AW model ID is `cheaperinference/nemotron-3.5-lightning-free` for both model metadata and the provider wire model; it is the resolved catalog model behind FreeAI's `auto/coding:free` route. The standalone Copilot alias `freeai/coding` is not used by the GH-AW proxy. The separate FreeAI review workflow and Kilo Code Review provide independent review signals. These roles share configured free-tier services; they are not separate subscriptions or guaranteed independent capacity pools.
+All five agent workflows use the Copilot CLI only as the GitHub Agentic Workflows harness and FreeAI BYOK for inference. Each workflow disables model-catalogue resolution and pins the engine model and provider wire model to `cheaperinference/nemotron-3.5-lightning-free`, the exact FreeAI catalogue ID accepted by the strict Copilot CLI model guard. Do not configure FreeAI Auto router IDs as the GH-AW model; the CLI may substitute them and the runtime guard rejects silent substitution. The FreeAI-powered Agentic Workflow reviewer and Kilo Code Review provide the two independent review signals. These roles share configured free-tier services; they are not separate subscriptions or guaranteed independent capacity pools.
 
 ## Specialist roles
 
@@ -25,13 +25,13 @@ Specialists may be invoked in parallel for non-overlapping analysis. Their assig
 ### Autonomous roadmap developer
 - Runs hourly and is also dispatched after a successful product PR merge.
 - Selects the earliest incomplete, dependency-ready objective; checks implementation evidence; delivers one bounded vertical slice.
-- Uses FreeAI BYOK for implementation inference (`cheaperinference/nemotron-3.5-lightning-free`, resolved from `auto/coding:free`); no paid fallback or GitHub Copilot utility-model quota dependency.
+- Uses FreeAI BYOK for all model inference; no paid fallback or GitHub-hosted Copilot model inference.
 - Opens one [roadmap-agent] PR and pauses competing product work while it is open.
 
 ### Independent reviewers
 - **FreeAI reviewer:** read-only patch review; posts evidence-backed findings and a CLEAR/BLOCK verdict.
 - **Kilo Code Review:** independent mandatory review gate.
-- **Copilot reviewer:** supplementary/advisory only when its free inference is available.
+- **FreeAI reviewer:** mandatory independent pull-request review. It must retrieve the actual PR diff/files through read-only GitHub MCP pull-request and repository tools (shell and CLI proxy disabled) and submit a COMMENT review on the exact head SHA with the `BUSVENTURE_FREEAI_REVIEW_V1` marker and an explicit `VERDICT: CLEAR` or `VERDICT: BLOCK` line. The workflow uses the PR's current prompt only for same-repository PRs; fork PRs are excluded; the reviewer agent has `pull-requests: read`, while the isolated safe-output job receives `pull-requests: write` solely to submit the COMMENT review using `secrets.GITHUB_TOKEN`; a successful run without that review does not satisfy the merge gate. Kilo is the second independent review gate.
 - Reviewers do not edit code, approve, merge or deploy.
 
 ### QA correction worker

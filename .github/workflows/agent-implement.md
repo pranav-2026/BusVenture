@@ -9,18 +9,25 @@ permissions:
   contents: read
   issues: read
   pull-requests: read
-  copilot-requests: write
 engine:
   id: copilot
-  fallback-models: [gpt-4o-mini, gpt-4.1]
-model: gpt-4.1
+  model-catalog: false
+  env:
+    COPILOT_PROVIDER_BASE_URL: "https://www.freeai.com/api/v1"
+    COPILOT_PROVIDER_API_KEY: ${{ secrets.FREEAI_API_KEY }}
+    COPILOT_PROVIDER_TYPE: openai
+    COPILOT_PROVIDER_WIRE_API: completions
+    COPILOT_MODEL: "cheaperinference/nemotron-3.5-lightning-free"
+    COPILOT_PROVIDER_WIRE_MODEL: "cheaperinference/nemotron-3.5-lightning-free"
+model: "cheaperinference/nemotron-3.5-lightning-free"
 model-routing: false
+
 max-turns: 20
 timeout-minutes: 35
 tools:
   github:
     toolsets: [issues, pull_requests]
-  bash: ["npm", "npx", "node"]
+  bash: ["npm", "npx", "node", "python3"]
 safe-outputs:
   threat-detection:
     report-as-issue: false
@@ -43,7 +50,7 @@ This workflow is an implementation worker, not a production operator.
 
 ## Required workflow
 1. Read `AGENTS.md`, `PRODUCT_SPEC.md`, `ARCHITECTURE.md`, `SECURITY.md` and `ROADMAP.md`.
-2. Inspect the current code and tests before editing.
+2. If the issue affects UI/UX, read `.github/skills/ui-ux-pro-max/SKILL.md`, run its design-system or focused domain search plus `--stack react`, and follow the UI/UX requirements in `AGENTS.md`. Preserve existing behavior and design tokens. For non-visual tasks, skip the skill.
 3. Implement the smallest complete change that satisfies the issue's acceptance criteria.
 4. Add regression tests and security tests where relevant.
 5. Run `npm ci`, `npm run typecheck`, `npm test` and `npm run build` when the repository scripts apply. If a command cannot run, state why and do not claim it passed.

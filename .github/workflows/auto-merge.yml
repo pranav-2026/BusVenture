@@ -7,7 +7,6 @@ on:
       - Dependency Audit
       - CodeQL Security Analysis
       - BusVenture independent pull request reviewer
-      - FreeAI independent PR review
     types: [completed]
   schedule:
     - cron: "*/10 * * * *"
@@ -38,7 +37,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh workflow run agentic-compile.yml --ref main
-          gh workflow run freeai-review.yml --ref main
+          gh workflow run freeai-smoke.yml --ref main
 
   gate-and-merge:
     if: github.event_name == 'workflow_run' || github.event_name == 'schedule'
@@ -57,11 +56,13 @@ jobs:
           import fs from "node:fs";
 
           const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
-          const prs = event.workflow_run?.pull_requests || [];
-          let number = prs[0]?.number;
+          const eventPrs = event.workflow_run?.pull_requests || [];
+          let number = eventPrs[0]?.number;
+          const eventHead = event.workflow_run?.head_sha || null;
 
           const api = process.env.GITHUB_API_URL || "https://api.github.com";
           const repo = process.env.GITHUB_REPOSITORY;
+          const [owner, name] = repo.split("/");
           const headers = {
             Authorization: `Bearer ${process.env.GH_TOKEN}`,
             Accept: "application/vnd.github+json",
@@ -79,16 +80,27 @@ jobs:
             if (response.status === 204) return null;
             return response.json();
           }
+          async function graphql(query, variables) {
+            const response = await fetch(`${api}/graphql`, {
+              method: "POST",
+              headers: { ...headers, "Content-Type": "application/json" },
+              body: JSON.stringify({ query, variables }),
+            });
+            if (!response.ok) throw new Error(`GitHub GraphQL HTTP ${response.status}`);
+            const payload = await response.json();
+            if (payload.errors?.length) throw new Error("GitHub GraphQL returned errors: " + payload.errors.map(e => e.message).join("; "));
+            return payload.data;
+          }
 
-          const allowedPrefixes = ["roadmap-agent/", "agent/", "freeai-agent/", "automation/phase-1"];
+          const allowedBranches = ["roadmap-agent/", "agent/", "automation/phase-1"];
           if (!number && process.env.GITHUB_EVENT_NAME === "schedule") {
             const openPulls = await request("/pulls?state=open&per_page=100");
-            const candidate = openPulls.find(item =>
+            const candidates = openPulls.filter(item =>
               item.base?.ref === "main" && !item.draft &&
               item.head?.repo?.full_name === repo &&
-              allowedPrefixes.some(prefix => item.head.ref.startsWith(prefix))
-            );
-            number = candidate?.number;
+              allowedBranches.some(prefix => item.head.ref.startsWith(prefix))
+            ).sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
+            number = candidates[0]?.number;
           }
           if (!number) {
             console.log("No eligible agent pull request to merge.");
@@ -101,44 +113,116 @@ jobs:
             console.log("PR is not open, is draft, cross-repository, or not targeting main; no merge.");
             process.exit(0);
           }
-          if (pr.mergeable === null || pr.mergeable === undefined) {
-            console.log("GitHub has not computed PR mergeability yet; the scheduled gate will retry.");
+          if (!allowedBranches.some(prefix => pr.head.ref.startsWith(prefix))) {
+            console.log(`Branch ${pr.head.ref} is outside the auto-merge allowlist; no merge.`);
             process.exit(0);
           }
-          if (pr.mergeable === false) {
-            console.log("GitHub reports merge conflicts; no merge.");
+          if (eventHead && eventHead !== pr.head.sha) {
+            console.log("The triggering workflow belongs to an outdated PR head; no merge.");
             process.exit(0);
           }
-
-          const branch = pr.head.ref;
-          const eligible = allowedPrefixes.some(prefix => branch.startsWith(prefix));
-          if (!eligible) {
-            console.log(`Branch ${branch} is outside the auto-merge allowlist; no merge.`);
+          if (pr.mergeable !== true) {
+            console.log("GitHub has not confirmed the PR is mergeable; no merge.");
             process.exit(0);
           }
 
-          const [runsData, checksData] = await Promise.all([
+          const [runsData, checksData, reviewsData] = await Promise.all([
             request(`/actions/runs?head_sha=${pr.head.sha}&event=pull_request&per_page=100`),
             request(`/commits/${pr.head.sha}/check-runs?per_page=100`),
+            request(`/pulls/${number}/reviews?per_page=100`),
           ]);
-          const runs = runsData.workflow_runs || [];
+          const runs = (runsData.workflow_runs || []).filter(run =>
+            run.head_sha === pr.head.sha && run.event === "pull_request"
+          );
           const checks = checksData.check_runs || [];
-          const bootstrapIntegrationPr = [618, 621].includes(number);
-          const advisoryWorkflows = new Set(["BusVenture independent pull request reviewer"]);
+          const currentReviews = reviewsData.filter(review => review.commit_id === pr.head.sha);
+
+          // Any request for changes on the exact reviewed head is a hard stop.
+          if (currentReviews.some(review => review.state === "CHANGES_REQUESTED")) {
+            console.log("A reviewer requested changes on the exact current PR head; no merge.");
+            process.exit(0);
+          }
+
+          // Only the dedicated safe-output publisher identity can satisfy FreeAI.
+          // Human reviews and other bots can never substitute for this review.
+          const freeAiReviews = currentReviews
+            .filter(review => review.user?.login === "github-actions[bot]" &&
+              review.state === "COMMENTED" && typeof review.body === "string")
+            .sort((a, b) => new Date(b.submitted_at || 0) - new Date(a.submitted_at || 0));
+          const freeAiReview = freeAiReviews[0];
+          const reviewBody = freeAiReview?.body || "";
+          const reviewLines = reviewBody.trimEnd().split(/\r?\n/);
+          const verdictLines = reviewLines.filter(line => /^VERDICT:\s*(CLEAR|BLOCK)$/.test(line));
+          const exactReview = Boolean(freeAiReview) &&
+            reviewLines[0] === "BUSVENTURE_FREEAI_REVIEW_V1" &&
+            reviewLines[1] === "## BusVenture FreeAI PR Review" &&
+            reviewLines.includes(`PR: #${number}`) &&
+            reviewLines.includes(`Reviewed head: ${pr.head.sha}`) &&
+            verdictLines.length === 1 &&
+            reviewLines.at(-1) === "VERDICT: CLEAR";
+          if (!exactReview) {
+            console.log("Missing a fresh, exact-head FreeAI COMMENT review from github-actions[bot] with the required marker, PR number, SHA and final VERDICT: CLEAR; no merge.");
+            process.exit(0);
+          }
+
+          // A review comment or verdict that explicitly reports a critical issue
+          // blocks merging even if another review is otherwise clean.
+          const reviewBodies = currentReviews.map(review => String(review.body || ""));
+          const hasCriticalSeverity = body => body.split(/\r?\n/).some(line =>
+            /^\s*(?:[-*]\s*)?(?:\*\*)?(?:severity:\s*)?(?:\*\*)?(BLOCKER|CRITICAL|HIGH)\b/i.test(line)
+          );
+          if (reviewBodies.some(body => /^VERDICT:\s*BLOCK\s*$/m.test(body) || hasCriticalSeverity(body))) {
+            console.log("A current-head review contains a blocking verdict or an explicitly severity-labelled critical/high finding; no merge.");
+            process.exit(0);
+          }
+
+          // Fail closed on unresolved critical/high inline review threads.
+          const threadData = await graphql(
+            `query($owner:String!, $name:String!, $number:Int!) {
+              repository(owner:$owner, name:$name) {
+                pullRequest(number:$number) {
+                  reviewThreads(first:100) {
+                    nodes {
+                      isResolved
+                      comments(first:100) {
+                        nodes { body author { login } }
+                      }
+                    }
+                    pageInfo { hasNextPage }
+                  }
+                }
+              }
+            }`,
+            { owner, name, number }
+          );
+          const threadPage = threadData.repository?.pullRequest?.reviewThreads;
+          if (!threadPage || threadPage.pageInfo?.hasNextPage) {
+            console.log("Could not verify every review thread; no merge.");
+            process.exit(0);
+          }
+          const criticalOpenThreads = threadPage.nodes.filter(thread =>
+            !thread.isResolved && thread.comments.nodes.some(comment =>
+              /^VERDICT:\s*BLOCK\s*$/m.test(comment.body || "") ||
+              hasCriticalSeverity(comment.body || "")
+            )
+          );
+          if (criticalOpenThreads.length) {
+            console.log(`There are ${criticalOpenThreads.length} unresolved critical/high review thread(s); no merge.`);
+            process.exit(0);
+          }
+
           const requiredWorkflows = [
             "CI",
             "Dependency Audit",
             "CodeQL Security Analysis",
+            "BusVenture independent pull request reviewer",
           ];
-          if (!bootstrapIntegrationPr) requiredWorkflows.push("BusVenture independent pull request reviewer");
-          for (const name of requiredWorkflows) {
-            const matching = runs.filter(run => run.name === name).sort((a, b) => b.id - a.id);
-            if (!matching.length || matching[0].status !== "completed" || matching[0].conclusion !== "success") {
-              if (advisoryWorkflows.has(name)) {
-                console.log("Copilot reviewer unavailable; mandatory Kilo and FreeAI checks still gate merging.");
-                continue;
-              }
-              console.log(`Required workflow is missing or not successful: ${name}`);
+          for (const workflowName of requiredWorkflows) {
+            const matching = runs.filter(run => run.name === workflowName)
+              .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+            if (!matching.length || matching[0].status !== "completed" ||
+                matching[0].conclusion !== "success") {
+              console.log(`Required workflow is missing or not successful for this SHA: ${workflowName}`);
               process.exit(0);
             }
           }
@@ -148,35 +232,36 @@ jobs:
             "Audit locked npm dependencies",
             "Analyze TypeScript and JavaScript",
             "CodeQL",
-            "FreeAI reviewer syntax",
+            "Kilo Code Review",
           ];
-          // Independent review quorum: Kilo and FreeAI are mandatory; Copilot remains supplementary when its free inference returns empty responses.
-          requiredChecks.push("Kilo Code Review");
-          if (!bootstrapIntegrationPr) requiredChecks.push("FreeAI independent review");
-          for (const name of requiredChecks) {
-            const matching = checks.filter(check => check.name === name);
-            const latest = matching.sort((a, b) => new Date(b.started_at || 0) - new Date(a.started_at || 0))[0];
+          for (const checkName of requiredChecks) {
+            const matching = checks.filter(check => check.name === checkName)
+              .sort((a, b) => new Date(b.started_at || 0) - new Date(a.started_at || 0));
+            const latest = matching[0];
             if (!latest || latest.status !== "completed" || latest.conclusion !== "success") {
-              console.log(`Required check is missing or not successful: ${name}`);
+              console.log(`Required check is missing or not successful on this SHA: ${checkName}`);
               process.exit(0);
             }
           }
 
+          // Re-read the PR immediately before merging to prevent a stale-SHA merge.
+          const latestPr = await request(`/pulls/${number}`);
+          if (latestPr.head?.sha !== pr.head.sha || latestPr.state !== "open" ||
+              latestPr.mergeable !== true) {
+            console.log("PR head or mergeability changed during gate evaluation; no merge.");
+            process.exit(0);
+          }
           const merge = await request(`/pulls/${number}/merge`, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ merge_method: "squash", sha: pr.head.sha }),
           });
           if (!merge?.merged) throw new Error(`Merge did not complete: ${merge?.message || "unknown result"}`);
-          console.log(`Merged PR #${number} after all configured checks and independent reviews passed.`);
+          console.log(`Merged PR #${number} at ${pr.head.sha} after all required checks and reviews passed.`);
 
           const compileDispatch = await fetch(
             `${api}/repos/${repo}/actions/workflows/agentic-compile.yml/dispatches`,
-            {
-              method: "POST",
-              headers,
-              body: JSON.stringify({ ref: "main" }),
-            },
+            { method: "POST", headers, body: JSON.stringify({ ref: "main" }) },
           );
           if (!compileDispatch.ok) {
             console.error(`PR merged, but compiler dispatch failed with HTTP ${compileDispatch.status}.`);
@@ -184,5 +269,4 @@ jobs:
           } else {
             console.log("Dispatched strict compilation of generated agentic workflow locks.");
           }
-
           NODE
