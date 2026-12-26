@@ -16,9 +16,9 @@ engine:
     COPILOT_PROVIDER_API_KEY: ${{ secrets.FREEAI_API_KEY }}
     COPILOT_PROVIDER_TYPE: openai
     COPILOT_PROVIDER_WIRE_API: completions
-    COPILOT_MODEL: "freeai/chat"
-    COPILOT_PROVIDER_WIRE_MODEL: "auto/chat:free"
-model: "freeai/chat"
+    COPILOT_MODEL: "cheaperinference/nemotron-3.5-lightning-free"
+    COPILOT_PROVIDER_WIRE_MODEL: "cheaperinference/nemotron-3.5-lightning-free"
+model: "cheaperinference/nemotron-3.5-lightning-free"
 model-routing: false
 
 max-turns: 6
