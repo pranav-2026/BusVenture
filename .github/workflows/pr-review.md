@@ -9,6 +9,7 @@ on:
   activation-context: current
 permissions:
   contents: read
+  pull-requests: read
 tools:
   bash: false
   cli-proxy: false
