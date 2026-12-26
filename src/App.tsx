@@ -12,9 +12,23 @@ const audiences = [
   { number: '03', title: 'For administrators', description: 'Review platform activity with clear permissions and accountable actions.', action: 'Admin workspace' },
 ];
 
+// Route search form state interface
+interface RouteSearchForm {
+  from: string;
+  to: string;
+  date: string;
+  passengers: string;
+}
+
 export default function App() {
   const [dark, setDark] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [searchForm, setSearchForm] = useState<RouteSearchForm>({
+    from: '',
+    to: '',
+    date: '',
+    passengers: '',
+  });
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -121,6 +135,40 @@ export default function App() {
           <div className="routes-heading">
             <div><div className="eyebrow"><span className="eyebrow-line" /> MADE FOR THE ROAD AHEAD</div><h2>Start with somewhere.</h2></div>
             <p>Explore a few journeys that help illustrate the passenger experience we're building.</p>
+          </div>
+          {/* Search query summary */}
+          {searchForm.from || searchForm.to ? (
+            <div className="search-query-summary">
+              <p>
+                <strong>Searching from:</strong> {searchForm.from || 'anywhere'} &nbsp;to&emsp;
+                <strong> {searchForm.to || 'anywhere'}</strong>
+              </p>
+            </div>
+          ) : null}
+          <div className="route-search-controls">
+            <label html="search-from" className="sr-only">
+              From
+              <input
+                type="text"
+                placeholder="From"
+                value={searchForm.from}
+                onChange={(e) => setSearchForm({ ...searchForm, from: e.target.value })}
+                aria-label="Origin stop"
+              />
+            </label>
+            <label html="search-to" className="sr-only">
+              To
+              <input
+                type="text"
+                placeholder="To"
+                value={searchForm.to}
+                onChange={(e) => setSearchForm({ ...searchForm, to: e.target.value })}
+                aria-label="Destination stop"
+              />
+            </label>
+            <button type="button" className="button button-small" onClick={() => alert('Route search will be available when backend is connected')}>
+              Search Routes
+            </button>
           </div>
           <div className="route-grid">
             {journeys.map((journey, index) => (
