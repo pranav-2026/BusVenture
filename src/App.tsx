@@ -1,24 +1,120 @@
 import { useEffect, useState } from 'react';
 
-const journeys = [
-  { from: 'Salem', to: 'Chennai', note: 'A smoother way to plan your next trip', tag: 'Popular route' },
-  { from: 'Coimbatore', to: 'Bengaluru', note: 'Compare journeys in one place', tag: 'Coming soon' },
-  { from: 'Madurai', to: 'Trichy', note: 'Clear details, fewer surprises', tag: 'Coming soon' },
-];
-
 const audiences = [
   { number: '01', title: 'For passengers', description: 'Discover routes, compare services and keep your booking details together.', action: 'Passenger experience' },
   { number: '02', title: 'For operators', description: 'Manage fleets, schedules, seat layouts and day-to-day operations.', action: 'Operator workspace' },
   { number: '03', title: 'For administrators', description: 'Review platform activity with clear permissions and accountable actions.', action: 'Admin workspace' },
 ];
 
+// Mock trip data - in production this would come from /api/v1/trips
+const mockTrips = [
+  {
+    id: 'trip-1',
+    operator: 'InterCity Express',
+    bus: 'IC-2024',
+    departure: '2025-01-15T08:00:00Z',
+    arrival: '2025-01-15T14:30:00Z',
+    duration: '6h 30m',
+    fare: 1200,
+    availableSeats: 24,
+    totalSeats: 40,
+  },
+  {
+    id: 'trip-2',
+    operator: 'FastTrack',
+    bus: 'FT-88',
+    departure: '2025-01-15T09:15:00Z',
+    arrival: '2025-01-15T16:45:00Z',
+    duration: '7h 30m',
+    fare: 950,
+    availableSeats: 12,
+    totalSeats: 30,
+  },
+  {
+    id: 'trip-3',
+    operator: 'Royal Travels',
+    bus: 'RT-45',
+    departure: '2025-01-15T11:00:00Z',
+    arrival: '2025-01-15T17:30:00Z',
+    duration: '6h 30m',
+    fare: 1500,
+    availableSeats: 35,
+    totalSeats: 40,
+  },
+];
+
+const selectOptions = [
+  { value: 'Salem', label: 'Salem' },
+  { value: 'Chennai', label: 'Chennai' },
+  { value: 'Coimbatore', label: 'Coimbatore' },
+  { value: 'Bengaluru', label: 'Bengaluru' },
+  { value: 'Madurai', label: 'Madurai' },
+  { value: 'Trichy', label: 'Trichy' },
+];
+
 export default function App() {
   const [dark, setDark] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchPerformed, setSearchPerformed] = useState(false);
+  const [results, setResults] = useState<Array<{
+    id: string;
+    operator: string;
+    bus: string;
+    departure: string;
+    arrival: string;
+    duration: string;
+    fare: number;
+    availableSeats: number;
+  }>>([]>);
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   }, [dark]);
+
+  const searchTrips = () => {
+    const form = document.getElementById('discovery-form') as HTMLFormElement;
+    const from = (form.elements.namedItem('from') as HTMLSelectElement).value;
+    const to = (form.elements.namedItem('to') as HTMLSelectElement).value;
+    const date = (form.elements.namedItem('date') as HTMLInputElement).value;
+    const passengers = (form.elements.namedItem('passengers') as HTMLSelectElement).value;
+
+    if (!from || !to || !date || !passengers) {
+      setSearchError('Please fill in all required fields');
+      setSearchPerformed(true);
+      return;
+    }
+
+    if (new Date(date) < new Date()) {
+      setSearchError('Journey date must be a future date');
+      setSearchPerformed(true);
+      return;
+    }
+
+    setIsSearching(true);
+    setSearchError(null);
+
+    // Simulate API call with mock data
+    setTimeout(() => {
+      // Filter mock trips based on route
+      const filtered = mockTrips.filter((trip) => {
+        // In production, this would filter based on actual route matching
+        return true;
+      });
+
+      setResults(filtered.length > 0 ? filtered : []);
+      setIsSearching(false);
+      setSearchPerformed(true);
+    }, 1500);
+  };
+
+  const viewTripSeats = (tripId: string) => {
+    // Navigate to seat selection - in production would go to /trips/{tripId}/seats
+    window.location.href = `/trips/${tripId}/seats`;
+  };
+
+  const s = (count: number) => (count !== 1 ? 's' : '');
 
   return (
     <div className="app-shell">
@@ -117,21 +213,183 @@ export default function App() {
           </div>
         </section>
 
-        <section className="routes-section section-wrap" id="passenger-routes">
-          <div className="routes-heading">
-            <div><div className="eyebrow"><span className="eyebrow-line" /> MADE FOR THE ROAD AHEAD</div><h2>Start with somewhere.</h2></div>
-            <p>Explore a few journeys that help illustrate the passenger experience we're building.</p>
+        <section className="passenger-discovery section-wrap" id="passengers">
+          <div className="discovery-card">
+            <div className="discovery-header">
+              <h2>Find journeys</h2>
+            </div>
+
+            <form
+              id="discovery-form"
+              className="discovery-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                searchTrips();
+              }}
+            >
+              <div className="form-row">
+                <div className="form-group">
+                  <label htmlFor="from" className="form-label">
+                    From
+                    <span className="form-asterisk">*</span>
+                  </label>
+                  <select
+                    id="from"
+                    name="from"
+                    className="form-select"
+                    required
+                  >
+                    <option value="" disabled>
+                      Select origin
+                    </option>
+                    {selectOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="to" className="form-label">
+                    To
+                    <span className="form-asterisk">*</span>
+                  </label>
+                  <select
+                    id="to"
+                    name="to"
+                    className="form-select"
+                    required
+                  >
+                    <option value="" disabled>
+                      Select destination
+                    </option>
+                    {selectOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="form-row">
+                <div className="form-group">
+                  <label htmlFor="date" className="form-label">
+                    Journey date
+                    <span className="form-asterisk">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    id="date"
+                    name="date"
+                    className="form-input"
+                    required
+                    min={new Date().toISOString().split('T')[0]}
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="passengers" className="form-label">
+                    Passengers
+                    <span className="form-asterisk">*</span>
+                  </label>
+                  <select
+                    id="passengers"
+                    name="passengers"
+                    className="form-select"
+                    required
+                  >
+                    <option value="" disabled>
+                      Select count
+                    </option>
+                    <option value="1">1 passenger</option>
+                    <option value="2">2 passengers</option>
+                    <option value="3">3 passengers</option>
+                    <option value="4">4 passengers</option>
+                  </select>
+                </div>
+              </div>
+
+              <button type="submit" className="button button-primary discovery-submit">
+                SEARCH BUSES
+              </button>
+            </form>
+
+            {isSearching && (
+              <div className="discovery-loading">
+                <span className="loading-spinner" aria-hidden="true" />
+                <span>Searching trips...</span>
+              </div>
+            )}
+
+            {searchError && (
+              <div className="discovery-error">
+                <span className="error-icon" aria-hidden="true" />
+                <span>{searchError}</span>
+              </div>
+            )}
+
+            {results.length > 0 && (
+              <div className="results-summary">
+                <span className="results-count">
+                  {results.length} trip{s(results.length !== 1 ? 's' : '')} found
+                </span>
+              </div>
+            )}
+
+            {results.length > 0 && (
+              <ul className="trip-list">
+                {results.map((trip) => (
+                  <li key={trip.id} className="trip-item">
+                    <div className="trip-info">
+                      <div className="trip-header">
+                        <span className="operator">{trip.operator}</span>
+                        <span className="bus">{trip.bus}</span>
+                      </div>
+                      <div className="trip-times">
+                        <span className="departure">
+                          {new Date(trip.departure).toLocaleTimeString([], {
+                            hour: '2-minute',
+                            hour12: false,
+                          })}
+                        </span>
+                        <span className="separator">────</span>
+                        <span className="arrival">
+                          {new Date(trip.arrival).toLocaleTimeString([], {
+                            hour: '2-minute',
+                            hour12: false,
+                          })}
+                        </span>
+                      </div>
+                      <div className="trip-details">
+                        <span className="duration">{trip.duration}</span>
+                        <span className="fare">Fare from ₹{trip.fare}</span>
+                        <span className="availability">
+                          {trip.availableSeats} seat{s(trip.availableSeats !== 1 ? 's' : '')} available
+                        </span>
+                      </div>
+                    </div>
+                    <div className="trip-actions">
+                      <button
+                        className="button button-small button-outline"
+                        aria-label="View seats for trip"
+                        onClick={() => viewTripSeats(trip.id)}
+                      >
+                        VIEW SEATS
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {results.length === 0 && !isSearching && searchPerformed && (
+              <div className="no-results">
+                <span>No trips found for the selected route and date.</span>
+              </div>
+            )}
           </div>
-          <div className="route-grid">
-            {journeys.map((journey, index) => (
-              <article className="route-card" key={journey.from}>
-                <div className="route-card-top"><span>{journey.tag}</span><span>0{index + 1}</span></div>
-                <div className="route-points"><span>{journey.from}</span><span className="route-arrow" aria-hidden="true">→</span><span>{journey.to}</span></div>
-                <p>{journey.note}</p>
-              </article>
-            ))}
-          </div>
-          <p className="demo-note">Illustrative routes only. Live schedules, fares and seat availability will appear when the booking services are connected.</p>
         </section>
 
         <section className="closing-banner section-wrap">
