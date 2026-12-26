@@ -13,15 +13,14 @@ permissions:
   pull-requests: read
 engine:
   id: copilot
-  model-catalog: false
   env:
     COPILOT_PROVIDER_BASE_URL: "https://www.freeai.com/api/v1"
     COPILOT_PROVIDER_API_KEY: ${{ secrets.FREEAI_API_KEY }}
     COPILOT_PROVIDER_TYPE: openai
     COPILOT_PROVIDER_WIRE_API: completions
-    COPILOT_MODEL: "cheaperinference/nemotron-3.5-lightning-free"
-    COPILOT_PROVIDER_WIRE_MODEL: "cheaperinference/nemotron-3.5-lightning-free"
-model: "cheaperinference/nemotron-3.5-lightning-free"
+    COPILOT_MODEL: "auto/coding:free"
+    COPILOT_PROVIDER_WIRE_MODEL: "auto/coding:free"
+model: "auto/coding:free"
 model-routing: false
 max-turns: 30
 timeout-minutes: 55
@@ -45,7 +44,7 @@ safe-outputs:
 
 You are the scheduled product-engineering agent for BusVenture. Move the product forward without waiting for a human to create an issue or issue a command.
 
-This workflow runs hourly and can be dispatched immediately after a successful product PR merge. Its Copilot CLI tooling uses FreeAI BYOK inference; the GitHub Copilot utility-model quota is not the implementation provider. Operate only within the repository's approved free-tier and safety limits.
+This workflow runs hourly and can be dispatched immediately after a successful product PR merge. Copilot CLI is only the agent harness; all model inference must use FreeAI BYOK via FREEAI_API_KEY. Do not use GitHub-hosted Copilot models or consume Copilot model credits. Operate only within the repository's approved free-tier and safety limits.
 
 ## Mandatory planning
 
@@ -97,7 +96,7 @@ For UI work, the UI/UX specialist must produce a concrete screen-by-screen desig
 
 ## Cost and availability
 
-Use the configured FreeAI BYOK route auto/coding:free through FREEAI_API_KEY and the GitHub Actions free allowance. Never fall back to a paid model or provider. FreeAI documents no per-minute or daily request caps for its API, but model capacity can vary and HTTP 429/503 responses must be handled using provider retry guidance. If FreeAI authentication, model capacity or Actions allowance is unavailable, stop safely and report the exact blocker. Do not claim unlimited or uninterrupted execution.
+Use the FreeAI auto/coding:free route through FREEAI_API_KEY. Never fall back to a GitHub-hosted or paid model/provider. FreeAI's published Auto routes are currently free, but upstream model capacity and GitHub Actions availability can vary; handle HTTP 429/503 responses with bounded retries and stop safely when unavailable. Do not claim unlimited or uninterrupted execution.
 
 ## Completion rule
 
