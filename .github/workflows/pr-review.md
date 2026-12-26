@@ -4,9 +4,9 @@ labels: ["ai", "review"]
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+    forks:
+      author-association: []
   activation-context: current
-  forks:
-    author-association: []
 permissions:
   contents: read
   pull-requests: read
