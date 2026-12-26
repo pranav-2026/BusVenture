@@ -133,14 +133,14 @@ jobs:
           // Safe-output reviews are submitted with the workflow-scoped token. Pin
           // the author, marker, heading, exact SHA and explicit CLEAR verdict.
           // Do not accept arbitrary bot reviews or legacy review formats.
-          const freeAIReviews = currentHeadReviews
-            .filter(review => review.user?.login === "github-actions[bot]" &&
-              typeof review.body === "string" &&
-              review.body.startsWith("BUSVENTURE_FREEAI_REVIEW_V1\n## BusVenture FreeAI PR Review\n"))
+          const reviewerReviews = currentHeadReviews
+            .filter(review => review.user?.login === "github-actions[bot]")
             .sort((a, b) => new Date(b.submitted_at || 0) - new Date(a.submitted_at || 0));
-          const latestFreeAIReview = freeAIReviews[0];
-          const hasFreeAIReview = latestFreeAIReview?.state === "COMMENTED" &&
-            /^VERDICT: CLEAR(?:\r?\n|$)/m.test(latestFreeAIReview.body);
+          const latestReviewerReview = reviewerReviews[0];
+          const latestBody = typeof latestReviewerReview?.body === "string" ? latestReviewerReview.body : "";
+          const hasFreeAIReview = latestReviewerReview?.state === "COMMENTED" &&
+            latestBody.startsWith("BUSVENTURE_FREEAI_REVIEW_V1\\n## BusVenture FreeAI PR Review\\n") &&
+            /^VERDICT: CLEAR(?:\\r?\\n|$)/m.test(latestBody);
           if (!hasFreeAIReview) {
             console.log("No latest, exact-head COMMENT review from github-actions[bot] with the required marker, heading and VERDICT: CLEAR; no merge.");
             process.exit(0);
