@@ -116,12 +116,24 @@ jobs:
             process.exit(0);
           }
 
-          const [runsData, checksData] = await Promise.all([
+          const [runsData, checksData, reviewsData] = await Promise.all([
             request(`/actions/runs?head_sha=${pr.head.sha}&event=pull_request&per_page=100`),
             request(`/commits/${pr.head.sha}/check-runs?per_page=100`),
+            request(`/pulls/${number}/reviews?per_page=100`),
           ]);
           const runs = runsData.workflow_runs || [];
           const checks = checksData.check_runs || [];
+          const hasFreeAIReview = reviewsData.some(review =>
+            review.commit_id === pr.head.sha &&
+            review.state === "COMMENTED" &&
+            (review.user?.type === "Bot" || review.user?.login?.endsWith("[bot]")) &&
+            typeof review.body === "string" &&
+            review.body.includes("<!-- busventure-freeai-review -->")
+          );
+          if (!hasFreeAIReview) {
+            console.log("A successful FreeAI workflow run is not enough: no COMMENT review from the FreeAI reviewer was submitted for the exact PR head SHA.");
+            process.exit(0);
+          }
           const requiredWorkflows = [
             "CI",
             "Dependency Audit",
