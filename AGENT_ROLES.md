@@ -4,7 +4,7 @@
 
 BusVenture uses one autonomous roadmap orchestrator with focused specialist sub-agents. The specialists run read-only analysis; the orchestrator is the sole writer, integrates their findings, implements one vertical slice, runs checks and opens one PR. This prevents simultaneous edits to shared files and conflicting branches.
 
-All five agent workflows use the Copilot CLI only as the GitHub Agentic Workflows harness and FreeAI BYOK for inference. Each workflow disables model-catalogue resolution and uses a task-specific FreeAI engine alias (`freeai/coding`, `freeai/reasoning` or `freeai/chat`) mapped to the matching FreeAI Auto wire route. The FreeAI-powered Agentic Workflow reviewer and Kilo Code Review provide the two independent review signals. These roles share configured free-tier services; they are not separate subscriptions or guaranteed independent capacity pools.
+All five agent workflows use the Copilot CLI only as the GitHub Agentic Workflows harness and FreeAI BYOK for inference. Each workflow disables model-catalogue resolution and pins the engine model and provider wire model to `cheaperinference/nemotron-3.5-lightning-free`, the exact FreeAI catalogue ID accepted by the strict Copilot CLI model guard. Do not configure FreeAI Auto router IDs as the GH-AW model; the CLI may substitute them and the runtime guard rejects silent substitution. The FreeAI-powered Agentic Workflow reviewer and Kilo Code Review provide the two independent review signals. These roles share configured free-tier services; they are not separate subscriptions or guaranteed independent capacity pools.
 
 ## Specialist roles
 
