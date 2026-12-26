@@ -15,12 +15,18 @@ permissions:
   pull-requests: read
   actions: read
   checks: read
-  copilot-requests: write
 engine:
   id: copilot
-  fallback-models: [gpt-4o-mini, gpt-4.1]
-model: gpt-4.1
+  env:
+    COPILOT_PROVIDER_BASE_URL: "https://www.freeai.com/api/v1"
+    COPILOT_PROVIDER_API_KEY: ${{ secrets.FREEAI_API_KEY }}
+    COPILOT_PROVIDER_TYPE: openai
+    COPILOT_PROVIDER_WIRE_API: completions
+    COPILOT_MODEL: "auto/coding:free"
+    COPILOT_PROVIDER_WIRE_MODEL: "auto/coding:free"
+model: "auto/coding:free"
 model-routing: false
+
 max-turns: 22
 timeout-minutes: 45
 tools:
