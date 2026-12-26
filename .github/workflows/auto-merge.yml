@@ -151,7 +151,7 @@ jobs:
             .sort((a, b) => new Date(b.submitted_at || 0) - new Date(a.submitted_at || 0));
           const freeAiReview = freeAiReviews[0];
           const reviewBody = freeAiReview?.body || "";
-          const reviewLines = reviewBody.split(/\r?\n/);
+          const reviewLines = reviewBody.trimEnd().split(/\r?\n/);
           const verdictLines = reviewLines.filter(line => /^VERDICT:\s*(CLEAR|BLOCK)$/.test(line));
           const exactReview = Boolean(freeAiReview) &&
             reviewLines[0] === "BUSVENTURE_FREEAI_REVIEW_V1" &&
