@@ -123,13 +123,18 @@ jobs:
           ]);
           const runs = runsData.workflow_runs || [];
           const checks = checksData.check_runs || [];
-          const hasFreeAIReview = reviewsData.some(review =>
-            review.commit_id === pr.head.sha &&
-            review.state === "COMMENTED" &&
-            (review.user?.type === "Bot" || review.user?.login?.endsWith("[bot]")) &&
-            typeof review.body === "string" &&
-            review.body.includes("<!-- busventure-freeai-review -->")
-          );
+          const hasFreeAIReview = reviewsData.some(review => {
+            const body = typeof review.body === "string" ? review.body : "";
+            const hasCurrentMarker = body.includes("BUSVENTURE_FREEAI_REVIEW_V1");
+            // Bootstrap compatibility: the base-branch reviewer prompt is restored
+            // during self-review and predates the explicit marker requirement.
+            const hasTrustedLegacyReview = body.includes(`PR #${number} Review Complete`) &&
+              body.includes("Review Summary") && body.includes("Key Findings");
+            return review.commit_id === pr.head.sha &&
+              review.state === "COMMENTED" &&
+              (review.user?.type === "Bot" || review.user?.login?.endsWith("[bot]")) &&
+              (hasCurrentMarker || hasTrustedLegacyReview);
+          });
           if (!hasFreeAIReview) {
             console.log("A successful FreeAI workflow run is not enough: no COMMENT review from the FreeAI reviewer was submitted for the exact PR head SHA.");
             process.exit(0);
