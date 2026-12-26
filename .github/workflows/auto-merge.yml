@@ -152,7 +152,7 @@ jobs:
           const freeAiReview = freeAiReviews[0];
           const reviewBody = freeAiReview?.body || "";
           const reviewLines = reviewBody.split(/\r?\n/);
-          const verdictLines = reviewLines.filter(line => /^VERDICT:\\s*(CLEAR|BLOCK)$/.test(line));
+          const verdictLines = reviewLines.filter(line => /^VERDICT:\s*(CLEAR|BLOCK)$/.test(line));
           const exactReview = Boolean(freeAiReview) &&
             reviewLines[0] === "BUSVENTURE_FREEAI_REVIEW_V1" &&
             reviewLines[1] === "## BusVenture FreeAI PR Review" &&
@@ -168,7 +168,7 @@ jobs:
           // A review comment or verdict that explicitly reports a critical issue
           // blocks merging even if another review is otherwise clean.
           const reviewBodies = currentReviews.map(review => String(review.body || ""));
-          if (reviewBodies.some(body => /VERDICT:\\s*BLOCK|\\b(BLOCKER|CRITICAL|HIGH)\\b/i.test(body))) {
+          if (reviewBodies.some(body => /VERDICT:\s*BLOCK|\b(BLOCKER|CRITICAL|HIGH)\b/i.test(body))) {
             console.log("A current-head review contains a blocking verdict or critical/high finding; no merge.");
             process.exit(0);
           }
@@ -199,7 +199,7 @@ jobs:
           }
           const criticalOpenThreads = threadPage.nodes.filter(thread =>
             !thread.isResolved && thread.comments.nodes.some(comment =>
-              /\\b(BLOCKER|CRITICAL|HIGH)\\b|VERDICT:\\s*BLOCK/i.test(comment.body || "")
+              /\b(BLOCKER|CRITICAL|HIGH)\b|VERDICT:\s*BLOCK/i.test(comment.body || "")
             )
           );
           if (criticalOpenThreads.length) {
