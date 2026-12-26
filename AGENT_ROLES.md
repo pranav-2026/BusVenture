@@ -31,7 +31,7 @@ Specialists may be invoked in parallel for non-overlapping analysis. Their assig
 ### Independent reviewers
 - **FreeAI reviewer:** read-only patch review; posts evidence-backed findings and a CLEAR/BLOCK verdict.
 - **Kilo Code Review:** independent mandatory review gate.
-- **FreeAI reviewer:** mandatory independent pull-request review. It must retrieve the actual PR diff/files through the pre-authenticated read-only GitHub CLI bridge and submit a COMMENT review on the exact head SHA with the `BUSVENTURE_FREEAI_REVIEW_V1` marker. The workflow uses the PR's current prompt only for same-repository PRs; fork PRs are excluded; safe-output publication uses the workflow-scoped `github.token` with explicit `pull-requests: write` permission; a successful run without that review does not satisfy the merge gate. Kilo is the second independent review gate.
+- **FreeAI reviewer:** mandatory independent pull-request review. It must retrieve the actual PR diff/files through read-only GitHub MCP pull-request and repository tools (shell and CLI proxy disabled) and submit a COMMENT review on the exact head SHA with the `BUSVENTURE_FREEAI_REVIEW_V1` marker and an explicit `VERDICT: CLEAR` or `VERDICT: BLOCK` line. The workflow uses the PR's current prompt only for same-repository PRs; fork PRs are excluded; safe-output publication uses the workflow-scoped `github.token` with explicit `pull-requests: write` permission; a successful run without that review does not satisfy the merge gate. Kilo is the second independent review gate.
 - Reviewers do not edit code, approve, merge or deploy.
 
 ### QA correction worker
