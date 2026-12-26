@@ -33,7 +33,7 @@ timeout-minutes: 45
 tools:
   github:
     toolsets: [issues, pull_requests, actions]
-  bash: ["npm", "npx", "node"]
+  bash: ["npm", "npx", "node", "python3"]
 safe-outputs:
   threat-detection:
     report-as-issue: false
@@ -70,7 +70,7 @@ You are the correction and QA follow-through agent for product PRs created by th
 ## Correct
 
 1. Fix only verified defects, actionable security/data-integrity findings and failures from the triggering check run.
-2. Preserve the PR's scope. Do not add unrelated features or broaden the roadmap objective.
+2. Preserve the PR's scope. Do not add unrelated features or broaden the roadmap objective. If the correction changes UI/UX, read `.github/skills/ui-ux-pro-max/SKILL.md`, run focused UX and React searches, and keep the correction consistent with the existing BusVenture design system.
 3. Add regression tests for each correction.
 4. Run npm ci, npm run typecheck, npm test, npm run build and relevant checks.
 5. Review the patch for secrets, protected files, data loss and unrelated changes.

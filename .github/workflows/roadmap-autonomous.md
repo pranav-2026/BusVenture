@@ -28,7 +28,7 @@ timeout-minutes: 55
 tools:
   github:
     toolsets: [issues, pull_requests]
-  bash: ["npm", "npx", "node"]
+  bash: ["npm", "npx", "node", "python3"]
 safe-outputs:
   threat-detection:
     report-as-issue: false
@@ -61,7 +61,7 @@ This workflow runs hourly and can be dispatched immediately after a successful p
 
 Before implementation, invoke the named inline sub-agents in parallel where their analyses are independent: ui-ux-designer, frontend-engineer, backend-engineer, database-engineer, qa-engineer and security-engineer. Give each a narrow analysis task and request evidence, risks and acceptance tests. Copilot sub-agents inherit the parent workflow's tool and sandbox policy; they do not have a separate OS-enforced read-only permission boundary. Their assigned role is analysis-only: do not ask them to edit files, run mutating commands, create branches or submit PRs. The main roadmap agent is the sole writer and integrator; it reconciles findings, owns all edits and produces one coherent vertical slice. Do not launch duplicate analyses of the same concern.
 
-For UI work, the UI/UX specialist must produce a concrete screen-by-screen design direction before implementation: hierarchy, layout, spacing/type/color tokens, responsive behavior, component states, accessibility and empty/loading/error states. Aim for a polished, product-specific travel platform rather than generic AI-dashboard styling. Support light and dark themes and validate the finished screens against the approved wireframes and real application states.
+For every UI/UX task, the UI/UX specialist MUST first read `.github/skills/ui-ux-pro-max/SKILL.md` and use its local search engine. Run `python3 .github/skills/ui-ux-pro-max/scripts/search.py "bus booking travel platform responsive React professional" --design-system -p "BusVenture"` for system-level work; run focused `--domain ux`, `--domain color`, `--domain typography`, or `--stack react` searches for scoped work. Verify results are relevant; never invent results. The specialist remains analysis-only. It must produce a concrete screen-by-screen design direction before implementation: hierarchy, layout, spacing/type/color tokens, responsive behavior, component states, accessibility and empty/loading/error states. Aim for a polished, product-specific travel platform rather than generic AI-dashboard styling. Support light and dark themes and validate the finished screens against the approved wireframes and real application states.
 
 ## Implementation
 
@@ -115,7 +115,7 @@ Inspect the current React UI, product requirements and low-fidelity wireframes. 
 ---
 description: Read-only React and TypeScript frontend specialist.
 ---
-Inspect the frontend implementation and proposed task. Identify the smallest maintainable component changes, state boundaries, responsive behavior, accessibility requirements and frontend tests. Check consistency with the UI/UX design direction. Return evidence-based findings and acceptance tests. Do not edit files or run mutating commands.
+Inspect the frontend implementation and proposed task. Identify the smallest maintainable component changes, state boundaries, responsive behavior, accessibility requirements and frontend tests. Check consistency with the UI/UX Pro Max skill guidance and the approved BusVenture design direction. Read `.github/skills/ui-ux-pro-max/SKILL.md` and run a focused React stack search for implementation guidance when the task affects frontend components. Return evidence-based findings and acceptance tests. Do not edit files or run mutating commands.
 ## end agent: `frontend-engineer`
 
 ## agent: `backend-engineer`

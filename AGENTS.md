@@ -50,3 +50,11 @@ The roadmap workflow includes UI/UX, frontend, backend, database, QA and securit
 
 ## Reporting
 State what changed, what was tested, what remains unverified, and whether an external service/account action is required. Be explicit about free-tier and AI usage limits. Never describe scheduled, quota-limited execution as unlimited or guaranteed continuous service.
+
+
+## UI/UX Pro Max skill (required for visual work)
+- The canonical UI/UX skill is vendored at `.github/skills/ui-ux-pro-max/SKILL.md` under its upstream MIT license. GitHub Copilot discovers it from `.github/skills/*/SKILL.md`.
+- For any task that changes UI structure, visual styling, responsive behavior, interaction, typography, color, charts or accessibility, read the skill before planning or editing. Use its local search engine for a full design-system decision (`python3 .github/skills/ui-ux-pro-max/scripts/search.py "bus booking travel platform responsive React professional" --design-system -p "BusVenture"`) and focused UX/React searches as applicable. Do not run this for pure backend or infrastructure work.
+- Preserve BusVenture's established product direction: premium travel platform, restrained red brand accents, clean light surfaces and deep-ink dark surfaces, accessible light/dark themes, and the approved wireframes. Do not copy a generic dashboard template or create a competing design system.
+- Before implementation, inspect existing routes, components, styles and tokens. Extend existing semantic tokens and components; preserve behavior and business logic. Record the design rationale and verify mobile/tablet/desktop, keyboard/focus, WCAG AA contrast, touch targets, reduced motion, and loading/empty/error states.
+- The UI/UX specialist remains analysis-only. The main implementation agent is the sole writer. Skill output is advisory and never overrides repository security, architecture or user-approved design constraints.
