@@ -9,7 +9,7 @@ on:
   activation-context: current
 permissions:
   contents: read
-  pull-requests: write
+  pull-requests: read
 checkout: false
 tools:
   bash: false
