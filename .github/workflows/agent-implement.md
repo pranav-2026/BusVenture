@@ -11,6 +11,7 @@ permissions:
   pull-requests: read
 engine:
   id: copilot
+  model-catalog: false
   env:
     COPILOT_PROVIDER_BASE_URL: "https://www.freeai.com/api/v1"
     COPILOT_PROVIDER_API_KEY: ${{ secrets.FREEAI_API_KEY }}
