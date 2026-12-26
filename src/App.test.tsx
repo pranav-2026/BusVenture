@@ -31,4 +31,20 @@ describe('BusVenture platform shell', () => {
     render(<App />);
     expect(screen.getByText(/illustrative routes only/i)).toBeInTheDocument();
   });
+
+  it('accessible audience cards with proper labels', () => {
+    render(<App />);
+    const passengerCard = screen.getByRole('button', {
+      name: /for passengers/i,
+    });
+    expect(passengerCard).toHaveAttribute('aria-label', /discover routes compare services keep your booking details together/i);
+  });
+
+  it('route cards have proper aria labels', () => {
+    render(<App />);
+    const routeCard = screen.getByRole('button', {
+      name: /from salem to chennai popular route/i,
+    });
+    expect(routeCard).toBeInTheDocument();
+  });
 });
