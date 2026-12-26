@@ -97,7 +97,7 @@ For UI work, the UI/UX specialist must produce a concrete screen-by-screen desig
 
 ## Cost and availability
 
-Use the FreeAI auto/coding:free route through FREEAI_API_KEY. Never fall back to a GitHub-hosted or paid model/provider. FreeAI's published Auto routes are currently free, but upstream model capacity and GitHub Actions availability can vary; handle HTTP 429/503 responses with bounded retries and stop safely when unavailable. Do not claim unlimited or uninterrupted execution.
+Use the pinned FreeAI catalogue model ID `cheaperinference/nemotron-3.5-lightning-free` through FREEAI_API_KEY. This model ID was resolved from FreeAI's free Auto route during configuration; do not put the `auto/coding:free` router alias in the Copilot engine model or wire-model fields. Never fall back to a GitHub-hosted or paid model/provider. FreeAI and GitHub Actions capacity can vary; handle HTTP 429/503 responses with bounded retries and stop safely when unavailable. Do not claim unlimited or uninterrupted execution.
 
 ## Completion rule
 
