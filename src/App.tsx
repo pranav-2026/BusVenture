@@ -1,15 +1,51 @@
 import { useEffect, useState } from 'react';
 
 const journeys = [
-  { from: 'Salem', to: 'Chennai', note: 'A smoother way to plan your next trip', tag: 'Popular route' },
-  { from: 'Coimbatore', to: 'Bengaluru', note: 'Compare journeys in one place', tag: 'Coming soon' },
-  { from: 'Madurai', to: 'Trichy', note: 'Clear details, fewer surprises', tag: 'Coming soon' },
+  {
+    from: 'Salem',
+    to: 'Chennai',
+    note: 'A smoother way to plan your next trip',
+    tag: 'Popular route',
+    subtitle: 'Daily service, 22:30 - 05:30',
+  },
+  {
+    from: 'Coimbatore',
+    to: 'Bengaluru',
+    note: 'Compare journeys in one place',
+    tag: 'Coming soon',
+    subtitle: 'Weekly service, check schedule',
+  },
+  {
+    from: 'Madurai',
+    to: 'Trichy',
+    note: 'Clear details, fewer surprises',
+    tag: 'Coming soon',
+    subtitle: 'Bi-weekly service, 3 seats left',
+  },
 ];
 
 const audiences = [
-  { number: '01', title: 'For passengers', description: 'Discover routes, compare services and keep your booking details together.', action: 'Passenger experience' },
-  { number: '02', title: 'For operators', description: 'Manage fleets, schedules, seat layouts and day-to-day operations.', action: 'Operator workspace' },
-  { number: '03', title: 'For administrators', description: 'Review platform activity with clear permissions and accountable actions.', action: 'Admin workspace' },
+  {
+    number: '01',
+    title: 'For passengers',
+    description: 'Discover routes, compare services and keep your booking details together.',
+    action: 'Passenger experience',
+    subtitle: 'Find your next journey',
+  },
+  {
+    number: '02',
+    title: 'For operators',
+    description: 'Manage fleets, schedules, seat layouts and day-to-day operations.',
+    action: 'Operator workspace',
+    subtitle: 'Fleet management',
+  },
+  {
+    number: '03',
+    title: 'For administrators',
+    description: 'Review platform activity with clear permissions and accountable actions.',
+    action: 'Admin workspace',
+    subtitle: 'Platform oversight',
+  },
 ];
 
 export default function App() {
@@ -125,8 +161,16 @@ export default function App() {
           <div className="route-grid">
             {journeys.map((journey, index) => (
               <article className="route-card" key={journey.from}>
-                <div className="route-card-top"><span>{journey.tag}</span><span>0{index + 1}</span></div>
-                <div className="route-points"><span>{journey.from}</span><span className="route-arrow" aria-hidden="true">→</span><span>{journey.to}</span></div>
+                <div className="route-card-top">
+                  <span>{journey.tag}</span>
+                  <span>0{index + 1}</span>
+                  {journey.subtitle && <span className="route-subtitle">{journey.subtitle}</span>}
+                </div>
+                <div className="route-points">
+                  <span>{journey.from}</span>
+                  <span className="route-arrow" aria-hidden="true">→</span>
+                  <span>{journey.to}</span>
+                </div>
                 <p>{journey.note}</p>
               </article>
             ))}

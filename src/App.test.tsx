@@ -31,4 +31,23 @@ describe('BusVenture platform shell', () => {
     render(<App />);
     expect(screen.getByText(/illustrative routes only/i)).toBeInTheDocument();
   });
+
+  it('renders journey cards with tag and subtitle', () => {
+    render(<App />);
+    expect(screen.getByText(/Popular route/i)).toBeInTheDocument();
+    expect(screen.getByText(/Daily service, 22:30 - 05:30/i)).toBeInTheDocument();
+    expect(screen.getByText(/Coming soon/i)).toBeInTheDocument();
+    expect(screen.getByText(/Weekly service, check schedule/i)).toBeInTheDocument();
+    expect(screen.getByText(/Bi-weekly service, 3 seats left/i)).toBeInTheDocument();
+  });
+
+  it('renders audience cards with title, description and action', () => {
+    render(<App />);
+    expect(screen.getByRole('heading', { name: /for passengers/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /for operators/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /for administrators/i })).toBeInTheDocument();
+    expect(screen.getByText(/Passenger experience/i)).toBeInTheDocument();
+    expect(screen.getByText(/Operator workspace/i)).toBeInTheDocument();
+    expect(screen.getByText(/Admin workspace/i)).toBeInTheDocument();
+  });
 });
