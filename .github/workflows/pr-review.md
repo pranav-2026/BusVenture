@@ -95,9 +95,11 @@ BUSVENTURE_FREEAI_REVIEW_V1
 ## BusVenture FreeAI PR Review
 
 ...review details...
-PR: #657
+PR: #<exact PR number>
 Reviewed head: <exact 40-character SHA>
 VERDICT: CLEAR
+
+Replace both placeholders with the actual triggering PR number and exact head SHA; never copy the placeholders literally.
 
 Use `VERDICT: BLOCK` instead of CLEAR if any blocking defect, material
 security/privacy/data-integrity risk, or unverified critical requirement remains.
