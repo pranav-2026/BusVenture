@@ -8,8 +8,12 @@ permissions:
   contents: read
   pull-requests: read
 tools:
-  bash: false
+  bash:
+    - "gh pr view:*"
+    - "gh pr diff:*"
   cli-proxy: false
+  github:
+    mode: gh-proxy
 engine:
   id: copilot
   model-catalog: false
@@ -39,14 +43,14 @@ safe-outputs:
 
 ## Mandatory evidence retrieval
 
-Use the configured GitHub MCP read tools for the current pull request. Do not use shell commands, the `gh` CLI, `git fetch`, or local workspace diffs to establish what changed; this workflow restores agent-configuration paths from the base branch for safety, so local copies may not represent the PR head.
+Use the pre-authenticated, read-only GitHub CLI bridge. Do not use local git history or local workflow files to establish PR changes; this workflow restores agent-configuration paths from the base branch for safety, so local copies may not represent the PR head.
 
-1. Call `get_pull_request` for the current PR number from the event context. Record the exact head SHA and base SHA.
-2. Call `get_pull_request_diff` and `get_pull_request_files` for that same PR. Confirm the returned diff and file list agree.
-3. Read relevant changed files with `get_file_contents`, explicitly using the recorded PR head SHA as the ref. Use `get_pull_request_comments` and `get_pull_request_reviews` for review context.
-4. Review the actual PR diff, not the PR description, local branch status, or a base-branch snapshot.
+1. Run `gh pr view <number> --json number,title,state,headRefOid,baseRefOid,files` for the current PR number from the event context. Record the exact `headRefOid` and `baseRefOid`.
+2. Run `gh pr diff <number>` and review the actual patch. Confirm the changed paths agree with the PR's `files` list.
+3. Use the PR diff as the source of truth for changed files. Local reads may be used only for unchanged related source files or tests; never use local copies of changed `.github/workflows/**` or agent-instruction files as evidence.
+4. Do not run `git fetch`, `git diff`, `gh api`, or any write-capable GitHub command. Only the two read-only `gh pr` commands above are permitted.
 
-If a required MCP read fails, the PR head SHA cannot be confirmed, or the diff is empty/inconsistent with the file list, call `report_incomplete` with the exact blocker and stop. Do not issue a clean verdict, do not call `noop`, and do not infer the changes from commit messages.
+If either permitted command fails, the PR head SHA cannot be confirmed, or the diff is empty/inconsistent with the file list, call `report_incomplete` with the exact blocker and stop. Do not issue a clean verdict, do not call `noop`, and do not infer the changes from commit messages or the PR description.
 
 ## Review criteria
 
