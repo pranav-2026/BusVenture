@@ -123,20 +123,26 @@ jobs:
           ]);
           const runs = runsData.workflow_runs || [];
           const checks = checksData.check_runs || [];
-          const hasFreeAIReview = reviewsData.some(review => {
-            const body = typeof review.body === "string" ? review.body : "";
-            const hasCurrentMarker = body.includes("BUSVENTURE_FREEAI_REVIEW_V1");
-            // Bootstrap compatibility: the base-branch reviewer prompt is restored
-            // during self-review and predates the explicit marker requirement.
-            const hasTrustedLegacyReview = body.includes(`PR #${number} Review Complete`) &&
-              body.includes("Review Summary") && body.includes("Key Findings");
-            return review.commit_id === pr.head.sha &&
-              review.state === "COMMENTED" &&
-              (review.user?.type === "Bot" || review.user?.login?.endsWith("[bot]")) &&
-              (hasCurrentMarker || hasTrustedLegacyReview);
-          });
+          const currentHeadReviews = reviewsData.filter(review => review.commit_id === pr.head.sha);
+          const hasChangeRequest = currentHeadReviews.some(review => review.state === "CHANGES_REQUESTED");
+          if (hasChangeRequest) {
+            console.log("A review on the exact current PR head requests changes; no merge.");
+            process.exit(0);
+          }
+
+          // Safe-output reviews are submitted with the workflow-scoped token. Pin
+          // the author, marker, heading, exact SHA and explicit CLEAR verdict.
+          // Do not accept arbitrary bot reviews or legacy review formats.
+          const freeAIReviews = currentHeadReviews
+            .filter(review => review.user?.login === "github-actions[bot]" &&
+              typeof review.body === "string" &&
+              review.body.startsWith("BUSVENTURE_FREEAI_REVIEW_V1\\n## BusVenture FreeAI PR Review\\n"))
+            .sort((a, b) => new Date(b.submitted_at || 0) - new Date(a.submitted_at || 0));
+          const latestFreeAIReview = freeAIReviews[0];
+          const hasFreeAIReview = latestFreeAIReview?.state === "COMMENTED" &&
+            /^VERDICT: CLEAR(?:\\r?\\n|$)/m.test(latestFreeAIReview.body);
           if (!hasFreeAIReview) {
-            console.log("A successful FreeAI workflow run is not enough: no COMMENT review from the FreeAI reviewer was submitted for the exact PR head SHA.");
+            console.log("No latest, exact-head COMMENT review from github-actions[bot] with the required marker, heading and VERDICT: CLEAR; no merge.");
             process.exit(0);
           }
           const requiredWorkflows = [
