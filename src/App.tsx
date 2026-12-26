@@ -13,12 +13,25 @@ const audiences = [
 ];
 
 export default function App() {
-  const [dark, setDark] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-
+  const [dark, setDark] = useState(() => {
+    const saved = localStorage.getItem('busventure-theme');
+    return saved ? saved === 'dark' : false;
+  });
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    localStorage.setItem('busventure-theme', dark ? 'dark' : 'light');
   }, [dark]);
+
+  // Respect reduced-motion and system preference
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (mq.matches) {
+      document.documentElement.dataset.theme = 'light';
+      setDark(false);
+    }
+  }, []);
+
+  const [menuOpen, setMenuOpen] = useState(false);
 
   return (
     <div className="app-shell">
