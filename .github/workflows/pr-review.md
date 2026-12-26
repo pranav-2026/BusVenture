@@ -4,6 +4,9 @@ labels: ["ai", "review"]
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  activation-context: current
+  forks:
+    author-association: []
 permissions:
   contents: read
   pull-requests: read
@@ -11,6 +14,7 @@ tools:
   bash:
     - "gh pr view:*"
     - "gh pr diff:*"
+    - "gh api:*"
   cli-proxy: false
   github:
     mode: gh-proxy
@@ -50,9 +54,10 @@ safe-outputs:
 Use the pre-authenticated, read-only GitHub CLI bridge. Do not use local git history or local workflow files to establish PR changes; this workflow restores agent-configuration paths from the base branch for safety, so local copies may not represent the PR head.
 
 1. Run `gh pr view <number> --json number,title,state,headRefOid,baseRefOid,files` for the current PR number from the event context. Record the exact `headRefOid` and `baseRefOid`.
-2. Run `gh pr diff <number>` and review the actual patch. Confirm the changed paths agree with the PR's `files` list.
-3. Use the PR diff as the source of truth for changed files. Local reads may be used only for unchanged related source files or tests; never use local copies of changed `.github/workflows/**` or agent-instruction files as evidence.
-4. Do not run `git fetch`, `git diff`, `gh api`, or any write-capable GitHub command. Only the two read-only `gh pr` commands above are permitted.
+2. Run `gh pr diff <number>` and review the actual patch. Confirm the changed paths agree with the PR's changed-file list.
+3. If `gh pr diff` does not return a patch, use the read-only GitHub API: `gh api -H "Accept: application/vnd.github.diff" repos/<owner>/<repo>/pulls/<number>` for the diff and `gh api repos/<owner>/<repo>/pulls/<number>/files?per_page=100` for changed paths. Use `gh api -H "Accept: application/vnd.github.raw" repos/<owner>/<repo>/contents/<path>?ref=<headRefOid>` to inspect a changed file at the exact head SHA.
+4. Use the PR diff as the source of truth for changed files. Local reads may be used only for unchanged related source files or tests; never use local copies of changed `.github/workflows/**` or agent-instruction files as evidence.
+5. Do not run `git fetch`, `git diff`, or any write-capable GitHub command. `gh api` is permitted only for the read-only GET endpoints described above; the workflow token has read-only repository permissions.
 
 If either permitted command fails, the PR head SHA cannot be confirmed, or the diff is empty/inconsistent with the file list, call `report_incomplete` with the exact blocker and stop. Do not issue a clean verdict, do not call `noop`, and do not infer the changes from commit messages or the PR description.
 
