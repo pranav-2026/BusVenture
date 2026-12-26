@@ -7,7 +7,6 @@ on:
       - Dependency Audit
       - CodeQL Security Analysis
       - BusVenture independent pull request reviewer
-      - FreeAI independent PR review
     types: [completed]
   schedule:
     - cron: "*/10 * * * *"
@@ -38,7 +37,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh workflow run agentic-compile.yml --ref main
-          gh workflow run freeai-review.yml --ref main
+          gh workflow run freeai-smoke.yml --ref main
 
   gate-and-merge:
     if: github.event_name == 'workflow_run' || github.event_name == 'schedule'
@@ -80,7 +79,7 @@ jobs:
             return response.json();
           }
 
-          const allowedPrefixes = ["roadmap-agent/", "agent/", "freeai-agent/", "automation/phase-1"];
+          const allowedPrefixes = ["roadmap-agent/", "agent/", "automation/phase-1"];
           if (!number && process.env.GITHUB_EVENT_NAME === "schedule") {
             const openPulls = await request("/pulls?state=open&per_page=100");
             const candidate = openPulls.find(item =>
@@ -123,21 +122,15 @@ jobs:
           ]);
           const runs = runsData.workflow_runs || [];
           const checks = checksData.check_runs || [];
-          const bootstrapIntegrationPr = [618, 621].includes(number);
-          const advisoryWorkflows = new Set(["BusVenture independent pull request reviewer"]);
           const requiredWorkflows = [
             "CI",
             "Dependency Audit",
             "CodeQL Security Analysis",
           ];
-          if (!bootstrapIntegrationPr) requiredWorkflows.push("BusVenture independent pull request reviewer");
+          requiredWorkflows.push("BusVenture independent pull request reviewer");
           for (const name of requiredWorkflows) {
             const matching = runs.filter(run => run.name === name).sort((a, b) => b.id - a.id);
             if (!matching.length || matching[0].status !== "completed" || matching[0].conclusion !== "success") {
-              if (advisoryWorkflows.has(name)) {
-                console.log("Copilot reviewer unavailable; mandatory Kilo and FreeAI checks still gate merging.");
-                continue;
-              }
               console.log(`Required workflow is missing or not successful: ${name}`);
               process.exit(0);
             }
@@ -148,11 +141,9 @@ jobs:
             "Audit locked npm dependencies",
             "Analyze TypeScript and JavaScript",
             "CodeQL",
-            "FreeAI reviewer syntax",
           ];
-          // Independent review quorum: Kilo and FreeAI are mandatory; Copilot remains supplementary when its free inference returns empty responses.
+          // Independent review quorum: the FreeAI-powered agentic reviewer workflow and Kilo must both pass.
           requiredChecks.push("Kilo Code Review");
-          if (!bootstrapIntegrationPr) requiredChecks.push("FreeAI independent review");
           for (const name of requiredChecks) {
             const matching = checks.filter(check => check.name === name);
             const latest = matching.sort((a, b) => new Date(b.started_at || 0) - new Date(a.started_at || 0))[0];
