@@ -9,7 +9,7 @@ on:
   activation-context: current
 permissions:
   contents: read
-  pull-requests: read
+  pull-requests: write
 checkout: false
 tools:
   bash: false
@@ -20,6 +20,9 @@ tools:
     min-integrity: none
     allowed-repos: public
     toolsets: [pull_requests, repos]
+    # The agent can only read PR diffs and repository files. Writes are
+    # exposed exclusively through the constrained safe-output publisher.
+    allowed: [pull_request_read, get_file_contents]
 engine:
   id: copilot
   model-catalog: false
@@ -42,7 +45,7 @@ safe-outputs:
   create-pull-request-review-comment:
     max: 8
   submit-pull-request-review:
-    github-token: ${{ secrets.GH_AW_GITHUB_TOKEN }}
+    github-token: ${{ secrets.GITHUB_TOKEN }}
     max: 1
     target: triggering
     require-fresh-snapshot: true
