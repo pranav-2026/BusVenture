@@ -9,7 +9,7 @@ on:
   activation-context: current
 permissions:
   contents: read
-  pull-requests: read
+  pull-requests: write
 tools:
   bash:
     - "gh pr view:*"
@@ -40,7 +40,7 @@ safe-outputs:
   create-pull-request-review-comment:
     max: 8
   submit-pull-request-review:
-    github-token: ${{ secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
+    github-token: ${{ github.token }}
     max: 1
     target: triggering
     require-fresh-snapshot: true
