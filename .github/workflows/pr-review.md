@@ -40,6 +40,7 @@ safe-outputs:
   create-pull-request-review-comment:
     max: 8
   submit-pull-request-review:
+    github-token: ${{ secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
     max: 1
     target: triggering
     require-fresh-snapshot: true
