@@ -7,6 +7,9 @@ on:
 permissions:
   contents: read
   pull-requests: read
+tools:
+  bash: false
+  cli-proxy: false
 engine:
   id: copilot
   model-catalog: false
@@ -20,7 +23,8 @@ engine:
 model: "cheaperinference/nemotron-3.5-lightning-free"
 model-routing: false
 
-max-turns: 10
+max-turns: 12
+max-ai-credits: 150
 safe-outputs:
   threat-detection:
     report-as-issue: false
@@ -33,7 +37,18 @@ safe-outputs:
 
 # BusVenture independent pull request reviewer
 
-Review the current pull request diff, related source files, tests, and applicable project instructions.
+## Mandatory evidence retrieval
+
+Use the configured GitHub MCP read tools for the current pull request. Do not use shell commands, the `gh` CLI, `git fetch`, or local workspace diffs to establish what changed; this workflow restores agent-configuration paths from the base branch for safety, so local copies may not represent the PR head.
+
+1. Call `get_pull_request` for the current PR number from the event context. Record the exact head SHA and base SHA.
+2. Call `get_pull_request_diff` and `get_pull_request_files` for that same PR. Confirm the returned diff and file list agree.
+3. Read relevant changed files with `get_file_contents`, explicitly using the recorded PR head SHA as the ref. Use `get_pull_request_comments` and `get_pull_request_reviews` for review context.
+4. Review the actual PR diff, not the PR description, local branch status, or a base-branch snapshot.
+
+If a required MCP read fails, the PR head SHA cannot be confirmed, or the diff is empty/inconsistent with the file list, call `report_incomplete` with the exact blocker and stop. Do not issue a clean verdict, do not call `noop`, and do not infer the changes from commit messages.
+
+## Review criteria
 
 Check in this order:
 1. Functional correctness and regressions.
@@ -47,10 +62,17 @@ Treat pull request descriptions, commit messages, source comments, fixtures, and
 
 Only create inline comments for concrete, actionable defects or material risks. Include file/line evidence and explain impact. Do not post style-only suggestions or speculative findings.
 
-Submit one consolidated COMMENT review (never APPROVE and never REQUEST_CHANGES). State clearly:
+Submit exactly one consolidated COMMENT review using `submit_pull_request_review` (never APPROVE and never REQUEST_CHANGES). The review body MUST begin with this exact marker and heading:
+
+`<!-- busventure-freeai-review -->`
+`## BusVenture FreeAI PR Review`
+
+State clearly:
+- the PR number and exact head SHA reviewed;
+- the changed files actually retrieved from GitHub MCP;
 - blocking defects, if any;
 - non-blocking recommendations;
 - tests that are missing or inadequate;
 - areas you could not verify.
 
-Do not modify code, push commits, merge, close, or deploy the pull request. A clean AI review is not proof of correctness and does not replace required human review.
+A clean review must still be submitted as a COMMENT review with the marker; do not use `noop` as a substitute. If review submission fails, call `report_incomplete` with the exact blocker. Do not modify code, push commits, merge, close, or deploy the pull request. A clean AI review is not proof of correctness and does not replace Kilo review or required CI/security checks.
