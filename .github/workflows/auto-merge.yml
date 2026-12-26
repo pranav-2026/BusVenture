@@ -136,11 +136,11 @@ jobs:
           const freeAIReviews = currentHeadReviews
             .filter(review => review.user?.login === "github-actions[bot]" &&
               typeof review.body === "string" &&
-              review.body.startsWith("BUSVENTURE_FREEAI_REVIEW_V1\\n## BusVenture FreeAI PR Review\\n"))
+              review.body.startsWith("BUSVENTURE_FREEAI_REVIEW_V1\n## BusVenture FreeAI PR Review\n"))
             .sort((a, b) => new Date(b.submitted_at || 0) - new Date(a.submitted_at || 0));
           const latestFreeAIReview = freeAIReviews[0];
           const hasFreeAIReview = latestFreeAIReview?.state === "COMMENTED" &&
-            /^VERDICT: CLEAR(?:\\r?\\n|$)/m.test(latestFreeAIReview.body);
+            /^VERDICT: CLEAR(?:\r?\n|$)/m.test(latestFreeAIReview.body);
           if (!hasFreeAIReview) {
             console.log("No latest, exact-head COMMENT review from github-actions[bot] with the required marker, heading and VERDICT: CLEAR; no merge.");
             process.exit(0);
