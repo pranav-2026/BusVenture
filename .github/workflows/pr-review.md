@@ -14,9 +14,9 @@ engine:
     COPILOT_PROVIDER_API_KEY: ${{ secrets.FREEAI_API_KEY }}
     COPILOT_PROVIDER_TYPE: openai
     COPILOT_PROVIDER_WIRE_API: completions
-    COPILOT_MODEL: "auto/reasoning:free"
+    COPILOT_MODEL: "freeai/reasoning"
     COPILOT_PROVIDER_WIRE_MODEL: "auto/reasoning:free"
-model: "auto/reasoning:free"
+model: "freeai/reasoning"
 model-routing: false
 
 max-turns: 10
