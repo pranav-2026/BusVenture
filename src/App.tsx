@@ -7,9 +7,27 @@ const journeys = [
 ];
 
 const audiences = [
-  { number: '01', title: 'For passengers', description: 'Discover routes, compare services and keep your booking details together.', action: 'Passenger experience' },
-  { number: '02', title: 'For operators', description: 'Manage fleets, schedules, seat layouts and day-to-day operations.', action: 'Operator workspace' },
-  { number: '03', title: 'For administrators', description: 'Review platform activity with clear permissions and accountable actions.', action: 'Admin workspace' },
+  {
+    number: '01',
+    title: 'For passengers',
+    description: 'Discover routes, compare services and keep your booking details together.',
+    action: 'Passenger experience',
+    id: 'passengers',
+  },
+  {
+    number: '02',
+    title: 'For operators',
+    description: 'Manage fleets, schedules, seat layouts and day-to-day operations.',
+    action: 'Operator workspace',
+    id: 'operators',
+  },
+  {
+    number: '03',
+    title: 'For administrators',
+    description: 'Review platform activity with clear permissions and accountable actions.',
+    action: 'Admin workspace',
+    id: 'admins',
+  },
 ];
 
 export default function App() {
@@ -106,7 +124,16 @@ export default function App() {
           </div>
           <div className="audience-grid">
             {audiences.map((item) => (
-              <article className="audience-card" key={item.number} id={item.number === '01' ? 'passengers' : item.number === '02' ? 'operators' : undefined}>
+              <article
+                className="audience-card"
+                key={item.number}
+                id={item.id}
+                role="button"
+                tabIndex={0}
+                aria-label={item.title}
+                onClick={() => console.log(`Navigate to ${item.action}`)}
+                onFocus={() => console.log(`Focused on ${item.title}`)}
+              >
                 <div className="card-topline"><span>{item.number}</span><span aria-hidden="true">↗</span></div>
                 <div className="card-symbol" aria-hidden="true">{item.number === '01' ? '⌁' : item.number === '02' ? '▤' : '⌘'}</div>
                 <h3>{item.title}</h3>
