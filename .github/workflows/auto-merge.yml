@@ -139,8 +139,8 @@ jobs:
           const latestReviewerReview = reviewerReviews[0];
           const latestBody = typeof latestReviewerReview?.body === "string" ? latestReviewerReview.body : "";
           const hasFreeAIReview = latestReviewerReview?.state === "COMMENTED" &&
-            latestBody.startsWith("BUSVENTURE_FREEAI_REVIEW_V1\\n## BusVenture FreeAI PR Review\\n") &&
-            /^VERDICT: CLEAR(?:\\r?\\n|$)/m.test(latestBody);
+            latestBody.startsWith("BUSVENTURE_FREEAI_REVIEW_V1\n## BusVenture FreeAI PR Review\n") &&
+            /^VERDICT: CLEAR(?:\r?\n|$)/m.test(latestBody);
           if (!hasFreeAIReview) {
             console.log("No latest, exact-head COMMENT review from github-actions[bot] with the required marker, heading and VERDICT: CLEAR; no merge.");
             process.exit(0);
