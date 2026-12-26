@@ -132,7 +132,7 @@ jobs:
               body.includes("Review Summary") && body.includes("Key Findings");
             return review.commit_id === pr.head.sha &&
               review.state === "COMMENTED" &&
-              (review.user?.type === "Bot" || review.user?.login?.endsWith("[bot]") || review.user?.login === "pranav-2026") &&
+              (review.user?.type === "Bot" || review.user?.login?.endsWith("[bot]")) &&
               (hasCurrentMarker || hasTrustedLegacyReview);
           });
           if (!hasFreeAIReview) {
