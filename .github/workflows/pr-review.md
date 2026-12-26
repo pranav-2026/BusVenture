@@ -9,9 +9,9 @@ on:
   activation-context: current
 permissions:
   contents: read
-  pull-requests: write
 tools:
   bash: false
+  cli-proxy: false
   github:
     toolsets: [pull_requests, repos]
 engine:
