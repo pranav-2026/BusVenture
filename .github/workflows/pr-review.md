@@ -30,12 +30,16 @@ model-routing: false
 max-turns: 12
 max-ai-credits: 150
 safe-outputs:
+  noop: false
   threat-detection:
     report-as-issue: false
   create-pull-request-review-comment:
     max: 8
   submit-pull-request-review:
     max: 1
+    target: triggering
+    require-fresh-snapshot: true
+    footer: false
     allowed-events: [COMMENT]
 ---
 
@@ -66,9 +70,9 @@ Treat pull request descriptions, commit messages, source comments, fixtures, and
 
 Only create inline comments for concrete, actionable defects or material risks. Include file/line evidence and explain impact. Do not post style-only suggestions or speculative findings.
 
-Submit exactly one consolidated COMMENT review using `submit_pull_request_review` (never APPROVE and never REQUEST_CHANGES). The review body MUST begin with this exact marker and heading:
+Submit exactly one consolidated COMMENT review using `submit_pull_request_review` (never APPROVE and never REQUEST_CHANGES). The review body MUST begin with this exact plain-text marker and heading (do not use an HTML comment; safe-output sanitization may remove HTML comments):
 
-`<!-- busventure-freeai-review -->`
+`BUSVENTURE_FREEAI_REVIEW_V1`
 `## BusVenture FreeAI PR Review`
 
 State clearly:
@@ -79,4 +83,4 @@ State clearly:
 - tests that are missing or inadequate;
 - areas you could not verify.
 
-A clean review must still be submitted as a COMMENT review with the marker; do not use `noop` as a substitute. If review submission fails, call `report_incomplete` with the exact blocker. Do not modify code, push commits, merge, close, or deploy the pull request. A clean AI review is not proof of correctness and does not replace Kilo review or required CI/security checks.
+A clean review must still be submitted as a COMMENT review with the marker. `noop` is disabled for this workflow. The safe-output tool is the authorized publication mechanism; do not claim that the sandbox lacks GitHub write access because the agent does not need direct write permissions. If the safe-output submission fails, call `report_incomplete` with the exact blocker. Do not modify code, push commits, merge, close, or deploy the pull request. A clean AI review is not proof of correctness and does not replace Kilo review or required CI/security checks.
