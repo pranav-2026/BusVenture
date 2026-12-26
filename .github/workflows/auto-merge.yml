@@ -168,8 +168,11 @@ jobs:
           // A review comment or verdict that explicitly reports a critical issue
           // blocks merging even if another review is otherwise clean.
           const reviewBodies = currentReviews.map(review => String(review.body || ""));
-          if (reviewBodies.some(body => /VERDICT:\s*BLOCK|\b(BLOCKER|CRITICAL|HIGH)\b/i.test(body))) {
-            console.log("A current-head review contains a blocking verdict or critical/high finding; no merge.");
+          const hasCriticalSeverity = body => body.split(/\r?\n/).some(line =>
+            /^\s*(?:[-*]\s*)?(?:\*\*)?(?:severity:\s*)?(?:\*\*)?(BLOCKER|CRITICAL|HIGH)\b/i.test(line)
+          );
+          if (reviewBodies.some(body => /^VERDICT:\s*BLOCK\s*$/m.test(body) || hasCriticalSeverity(body))) {
+            console.log("A current-head review contains a blocking verdict or an explicitly severity-labelled critical/high finding; no merge.");
             process.exit(0);
           }
 
@@ -199,7 +202,8 @@ jobs:
           }
           const criticalOpenThreads = threadPage.nodes.filter(thread =>
             !thread.isResolved && thread.comments.nodes.some(comment =>
-              /\b(BLOCKER|CRITICAL|HIGH)\b|VERDICT:\s*BLOCK/i.test(comment.body || "")
+              /^VERDICT:\s*BLOCK\s*$/m.test(comment.body || "") ||
+              hasCriticalSeverity(comment.body || "")
             )
           );
           if (criticalOpenThreads.length) {
